@@ -1,15 +1,17 @@
 {
   "name": "brain-creator",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "Cria o cérebro de um projeto a partir do código. Cliente do pacote cerebro.",
+  "description": "Creates a project's brain from its code. Client of the brain package.",
   "type": "module",
-  "bin": { "brain-creator": "dist/brain-creator.mjs" },
+  "bin": {
+    "brain-creator": "dist/brain-creator.mjs"
+  },
   "scripts": {
     "bundle": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=esm --minify --legal-comments=eof --outfile=dist/brain-creator.mjs --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\""
   },
   "dependencies": {
-    "cerebro": "*",
+    "brain": "*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"
   }

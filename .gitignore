@@ -4,6 +4,6 @@ node_modules/
 dist/*
 !packages/*/dist/
 packages/*/dist/*
-!packages/cerebro/dist/cerebro.mjs
+!packages/brain/dist/brain.mjs
 !packages/brain-creator/dist/brain-creator.mjs
 *.log

@@ -1,0 +1,14 @@
+{
+  "name": "brain",
+  "version": "0.4.0",
+  "description": "Query and maintain the project's 'brain', the source of truth about its domain and business rules: MCP server and maintenance skill. Independent of how the brain was created.",
+  "author": { "name": "agaragon" },
+  "license": "MIT",
+  "keywords": ["ddd", "domain", "knowledge-base", "mcp", "business-rules"],
+  "mcpServers": {
+    "brain": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/brain.mjs"]
+    }
+  }
+}

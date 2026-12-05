@@ -8,7 +8,7 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "types": ["node"],
-    "paths": { "cerebro": ["./packages/cerebro/src/lib.ts"] }
+    "paths": { "brain": ["./packages/brain/src/lib.ts"] }
   },
   "include": ["packages/*/src", "test"]
 }

@@ -4,13 +4,13 @@ import { parseArgs } from "node:util";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CREATOR_VERSION, createCreatorServer } from "./mcp/server.js";
 
-const HELP = `brain-creator ${CREATOR_VERSION}: servidor MCP para criar o cérebro de um projeto a partir do código.
+const HELP = `brain-creator ${CREATOR_VERSION}: MCP server to create a project's brain from its code.
 
-Uso: brain-creator [--repo <dir>]
+Usage: brain-creator [--repo <dir>]
 
-  --repo   Projeto analisado (padrão: BRAIN_REPO ou o diretório atual)
+  --repo   Analyzed project (default: BRAIN_REPO or the current directory)
 
-A escrita no cérebro é feita pelo servidor 'cerebro', que precisa estar disponível para o agente.
+Writing to the brain is done by the 'brain' server, which must be available to the agent.
 `;
 
 async function main(): Promise<void> {
@@ -25,6 +25,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error(`Erro: ${(err as Error).message}`);
+  console.error(`Error: ${(err as Error).message}`);
   process.exit(1);
 });

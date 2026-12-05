@@ -3,63 +3,62 @@ import { describe, expect, it } from "vitest";
 import { scanRepository } from "../../packages/brain-creator/src/scanner/scan.js";
 import { classify } from "../../packages/brain-creator/src/scanner/signals.js";
 import { readRepoFile, searchRepo } from "../../packages/brain-creator/src/repo.js";
-
-const FIXTURE = path.resolve(__dirname, "../../packages/brain-creator/test-fixtures/loja");
+import { FIXTURE } from "../helpers.js";
 
 describe("classify", () => {
-  it("reconhece arquivos de modelo, regras, eventos e casos de uso", () => {
-    expect(classify("src/domain/order.entity.ts")).toContain("modelo");
-    expect(classify("src/rules/OverdueInvoicePolicy.ts")).toContain("regras");
-    expect(classify("src/x/OrderPlacedEvent.ts")).toContain("eventos");
-    expect(classify("src/application/PlaceOrderUseCase.ts")).toContain("aplicacao");
-    expect(classify("prisma/schema.prisma")).toContain("modelo");
-    expect(classify("db/migrations/001_init.sql")).toContain("persistencia");
-    expect(classify("docs/adr-001.md")).toContain("documentacao");
+  it("recognizes model, rule, event and use-case files", () => {
+    expect(classify("src/domain/order.entity.ts")).toContain("model");
+    expect(classify("src/rules/OverdueInvoicePolicy.ts")).toContain("rules");
+    expect(classify("src/x/OrderPlacedEvent.ts")).toContain("events");
+    expect(classify("src/application/PlaceOrderUseCase.ts")).toContain("application");
+    expect(classify("prisma/schema.prisma")).toContain("model");
+    expect(classify("db/migrations/001_init.sql")).toContain("persistence");
+    expect(classify("docs/adr-001.md")).toContain("documentation");
   });
 
-  it("ignora arquivos sem relação com domínio", () => {
+  it("ignores files unrelated to the domain", () => {
     expect(classify("assets/logo.png")).toEqual([]);
     expect(classify("tsconfig.json")).toEqual([]);
   });
 });
 
 describe("scanRepository", () => {
-  it("reúne stack, contextos candidatos, sinais e termos", async () => {
+  it("gathers stack, candidate contexts, signals and terms", async () => {
     const r = await scanRepository(FIXTURE);
     expect(r.stack.frameworks).toEqual(expect.arrayContaining(["NestJS", "TypeORM"]));
-    expect(r.contextos_candidatos.map((c) => c.nome)).toEqual(expect.arrayContaining(["pedidos", "faturamento"]));
-    expect(r.contextos_candidatos.map((c) => c.nome)).not.toContain("shared");
-    expect(r.sinais.regras).toContain("src/modules/faturamento/rules/OverdueInvoicePolicy.ts");
-    expect(r.sinais.documentacao).toEqual(expect.arrayContaining(["README.md", "docs/adr-001-faturamento-separado.md"]));
+    expect(r.candidate_contexts.map((c) => c.name)).toEqual(expect.arrayContaining(["orders", "billing"]));
+    expect(r.candidate_contexts.map((c) => c.name)).not.toContain("shared");
+    expect(r.signals.rules).toContain("src/modules/billing/rules/OverdueInvoicePolicy.ts");
+    expect(r.signals.documentation).toEqual(expect.arrayContaining(["README.md", "docs/adr-001-separate-billing.md"]));
 
-    const termos = r.termos_frequentes.map((t) => t.termo);
-    expect(termos).toEqual(expect.arrayContaining(["Order", "Invoice", "OrderPlaced", "OverdueInvoice"]));
-    expect(termos[0]).toBe("Order"); // aparece em dois contextos
+    const terms = r.frequent_terms.map((t) => t.term);
+    expect(terms).toEqual(expect.arrayContaining(["Order", "Invoice", "OrderPlaced", "OverdueInvoice"]));
+    expect(terms[0]).toBe("Order"); // appears in two contexts
     expect(JSON.stringify(r)).not.toContain("node_modules");
   });
 
-  it("respeita caminhos ignorados", async () => {
+  it("honors ignored paths", async () => {
     const r = await scanRepository(FIXTURE, ".", { ignorePaths: [path.join(FIXTURE, "docs")] });
-    expect(r.sinais.documentacao).not.toContain("docs/adr-001-faturamento-separado.md");
+    expect(r.signals.documentation).not.toContain("docs/adr-001-separate-billing.md");
   });
 
-  it("não sai da raiz do repositório", async () => {
-    await expect(scanRepository(FIXTURE, "../..")).rejects.toThrow(/fora da raiz/);
+  it("does not leave the repository root", async () => {
+    await expect(scanRepository(FIXTURE, "../..")).rejects.toThrow(/outside the allowed root/);
   });
 });
 
 describe("repo", () => {
-  it("lê arquivos com número de linha e bloqueia path traversal", async () => {
-    const r = await readRepoFile(FIXTURE, "src/modules/pedidos/domain/order.entity.ts", 5, 1);
-    expect(r.conteudo).toMatch(/^\s+5\s+ {2}if \(this.status === OrderStatus.Invoiced\)/);
-    expect(r.truncado).toBe(true);
-    await expect(readRepoFile(FIXTURE, "../../package.json")).rejects.toThrow(/fora da raiz/);
+  it("reads files with line numbers and blocks path traversal", async () => {
+    const r = await readRepoFile(FIXTURE, "src/modules/orders/domain/order.entity.ts", 5, 1);
+    expect(r.content).toMatch(/^\s+5\s+ {2}if \(this.status === OrderStatus.Invoiced\)/);
+    expect(r.truncated).toBe(true);
+    await expect(readRepoFile(FIXTURE, "../../package.json")).rejects.toThrow(/outside the allowed root/);
   });
 
-  it("busca por regex", async () => {
-    const r = await searchRepo(FIXTURE, "faturad[oa]", { extensoes: ["ts"] });
-    expect(r.resultados.map((x) => x.arquivo)).toEqual(
-      expect.arrayContaining(["src/modules/pedidos/domain/order.entity.ts", "test/order.spec.ts"]),
+  it("searches by regex", async () => {
+    const r = await searchRepo(FIXTURE, "invoiced", { extensions: ["ts"] });
+    expect(r.results.map((x) => x.file)).toEqual(
+      expect.arrayContaining(["src/modules/orders/domain/order.entity.ts", "test/order.spec.ts"]),
     );
   });
 });

@@ -2,8 +2,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 
 export interface StackInfo {
-  manifestos: string[];
-  linguagens: string[];
+  manifests: string[];
+  languages: string[];
   frameworks: string[];
 }
 
@@ -23,7 +23,7 @@ const MANIFESTS: Record<string, string> = {
   "pubspec.yaml": "Dart",
 };
 
-/** Bibliotecas que revelam como o domínio é modelado. */
+/** Libraries that reveal how the domain is modeled. */
 const FRAMEWORK_HINTS: [RegExp, string][] = [
   [/@nestjs\/core/, "NestJS"], [/"express"/, "Express"], [/"fastify"/, "Fastify"],
   [/"next"/, "Next.js"], [/"@angular\/core"/, "Angular"], [/"react"/, "React"], [/"vue"/, "Vue"],
@@ -54,5 +54,5 @@ export async function detectStack(base: string, files: string[]): Promise<StackI
   }
   if (files.some((f) => f.endsWith(".csproj") || f.endsWith(".sln"))) langs.add("C#/.NET");
   if (files.some((f) => f.endsWith("schema.prisma"))) frameworks.add("Prisma");
-  return { manifestos: manifests, linguagens: [...langs], frameworks: [...frameworks] };
+  return { manifests, languages: [...langs], frameworks: [...frameworks] };
 }

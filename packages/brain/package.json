@@ -1,0 +1,17 @@
+{
+  "name": "brain",
+  "version": "0.4.0",
+  "private": true,
+  "description": "Format, querying and maintenance of a project's brain.",
+  "type": "module",
+  "bin": { "brain": "dist/brain.mjs" },
+  "exports": { ".": "./src/lib.ts" },
+  "scripts": {
+    "bundle": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=esm --minify --legal-comments=eof --outfile=dist/brain.mjs --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  }
+}

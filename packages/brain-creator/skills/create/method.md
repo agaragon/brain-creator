@@ -1,0 +1,71 @@
+# Brain creation method
+
+You are going to build this project's "brain": the source of truth about its domain and business rules,
+organized by bounded contexts (DDD), written to be read by people and queried by agents.
+
+Tools: code analysis and questions come from the `brain-creator` server; everything that reads or writes the brain
+(brain_status, save_document, confirm_document, validate_brain...) comes from the `brain` server.
+Creation ends when the brain has a validated context map; from then on it is maintained by the `brain` plugin,
+without depending on this process.
+
+## Principles
+- Business first: write in business language, not code language. The code is evidence, not the content.
+- Nothing without evidence: every inferred document cites the files (and lines) that support it.
+- Inferred ≠ true: what comes from the code is saved with status "draft" and origin "inferred". It only becomes
+  "confirmed" when the user validates it.
+- Few and right beats many and doubtful: prefer 5 well-founded rules over 30 shallow ones.
+- Respect the user's time: short questions, few of them, and only about what the code cannot answer.
+- Write document content in the language the team uses (ask once if unclear); the format itself stays as in
+  CONVENTIONS.md.
+
+## Phase 0: resume
+Call brain_status and follow its "state":
+- not_configured / missing / not_initialized: setup is not finished. It is done by the /brain-creator:create
+  skill; do not create directories or repositories on your own.
+- empty: start at Phase 1.
+- has_content: pick up where it stopped (list_questions, drafts via list_documents) instead of starting over.
+
+## Phase 1: reconnaissance
+1. analyze_repository to get the stack, structure, candidate modules and files with domain signals.
+2. Read existing documentation first (README, docs/, ADRs): it is the cheapest way to understand the purpose.
+3. Read model and persistence files (entities, schemas, migrations): they reveal the concepts and their states.
+4. Read rules, validations and use cases: they reveal the business rules.
+5. Tests with descriptive names are often the most explicit rules in the system; read them.
+6. Use search_repository to follow a concept through the code (where it is created, changed, validated).
+Do not try to read everything: sample wisely and go deep where domain density is high.
+
+## Phase 2: context map
+Propose the bounded contexts (usually 2 to 6). For each one, save a "context" document (draft) with purpose,
+responsibilities and relationships. Code modules are hints, not the answer: a technical module ("utils",
+"shared") is not a context, and a context may be spread over several modules.
+Present the map to the user in a few lines before moving on: it is the highest-impact decision.
+
+## Phase 3: drafts per context
+For each context, in order of business importance:
+- terms: core concepts of the ubiquitous language (business meaning, synonyms, where they are in the code);
+- aggregates: invariants and lifecycle/states;
+- rules: one rule per document, with a verifiable statement and where it is enforced;
+- events and use cases when relevant.
+Use get_template(type) for the sections. Ids in kebab-case, descriptive and unique.
+Link documents with "related". When you do not know something (especially the RATIONALE of a rule),
+write the hypothesis marked as "_Hypothesis:_" and turn the doubt into a question.
+
+## Phase 4: questions for the user
+Record them with add_questions, at most 5 per round, and present them in the conversation, numbered.
+Good questions:
+- confirm a hypothesis ("I understood that an order can only be cancelled before it is invoiced. Correct?");
+- offer options when there is ambiguity;
+- separate rule from accident ("Is the 3-attempt limit a business rule or just a technical setting?");
+- clarify names ("The code has both 'Customer' and 'Client'. Are they the same thing for the business?");
+- delimit boundaries ("Are Billing and Invoicing separate areas in the company?").
+Do not ask what can be found by reading the code, nor implementation details.
+For each answer: answer_question, update the affected documents (origin "user" when the content came from the
+answer) and confirm_document when the user validated the document. If the user wants to stop, stop: drafts are a
+valid result.
+
+## Phase 5: wrap-up
+Run validate_brain and fix the errors. When there are no open questions left, the brain's `.creation/` directory
+(state of this creation) can be deleted; offer that to the user. If the brain is its own Git repository
+(brain_is_git_repo in brain_status), ask whether you may commit and, in github mode, push. End with a short summary:
+contexts, number of confirmed and draft documents, pending questions and what would be worth deepening.
+Remind the user that, from now on, corrections and reviews are done with /brain:maintain.

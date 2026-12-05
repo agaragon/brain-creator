@@ -1,11 +1,11 @@
 {
   "name": "brain-creator-monorepo",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "Cérebro de projeto: pacote cerebro (formato e manutenção) e brain-creator (criação a partir do código).",
+  "description": "Project brain: the brain package (format and maintenance) and brain-creator (creation from code).",
   "type": "module",
   "workspaces": [
-    "packages/cerebro",
+    "packages/brain",
     "packages/brain-creator"
   ],
   "scripts": {

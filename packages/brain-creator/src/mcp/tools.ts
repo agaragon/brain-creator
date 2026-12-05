@@ -1,18 +1,17 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { isBrain, resolveBrain } from "cerebro";
+import { isBrain, resolveBrain } from "brain";
 import { scanRepository } from "../scanner/scan.js";
 import { readRepoFile, searchRepo } from "../repo.js";
 import { MAX_OPEN_QUESTIONS, MAX_PER_ROUND, QuestionStore, questionInputSchema } from "../questions/store.js";
 
 /**
- * Ferramentas de CRIAÇÃO: ler o código e conversar com o usuário.
- * Escrever no cérebro é responsabilidade do servidor `cerebro`
- * (salvar_documento etc.); aqui só se lê o vínculo para saber onde
- * guardar o estado da criação e o que não varrer.
+ * CREATION tools: read the code and talk to the user. Writing to the brain
+ * is the job of the `brain` server (save_document etc.); here the link is
+ * only read, to know where to keep the creation state and what not to scan.
  */
 export interface CreatorConfig {
-  /** Raiz do projeto de código analisado. */
+  /** Root of the analyzed code project. */
   repoRoot: string;
 }
 
@@ -27,7 +26,7 @@ function guard<A>(fn: (args: A) => Promise<ToolResult>) {
     try {
       return await fn(args);
     } catch (e) {
-      return { content: [{ type: "text", text: `Erro: ${(e as Error).message}` }], isError: true };
+      return { content: [{ type: "text", text: `Error: ${(e as Error).message}` }], isError: true };
     }
   };
 }
@@ -38,12 +37,12 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: fals
 export function registerTools(server: McpServer, cfg: CreatorConfig): void {
   async function brainRoot(): Promise<string | undefined> {
     const res = await resolveBrain(cfg.repoRoot);
-    return res.configurado ? res.brainRoot : undefined;
+    return res.found ? res.brainRoot : undefined;
   }
   async function questions(): Promise<QuestionStore> {
     const root = await brainRoot();
     if (!root || !(await isBrain(root))) {
-      throw new Error("Nenhum cérebro inicializado neste projeto. Faça o setup com /brain-creator:criar-cerebro.");
+      throw new Error("No initialized brain in this project. Run the setup with /brain-creator:create.");
     }
     return new QuestionStore(root);
   }
@@ -52,27 +51,27 @@ export function registerTools(server: McpServer, cfg: CreatorConfig): void {
     return root ? [root] : [];
   }
 
-  // ----------------------------------------------------------- repositório
+  // ------------------------------------------------------------ repository
   server.registerTool(
-    "analisar_repositorio",
+    "analyze_repository",
     {
-      title: "Analisar repositório",
+      title: "Analyze repository",
       description:
-        "Varredura heurística do código: stack, estrutura de diretórios, módulos candidatos a contextos delimitados, " +
-        "arquivos com sinais de domínio (modelo, regras, eventos, casos de uso, persistência, testes, docs) e nomes de " +
-        "tipos recorrentes (candidatos à linguagem ubíqua). É um ponto de partida: leia os arquivos antes de concluir.",
+        "Heuristic scan of the code: stack, directory structure, modules that may be bounded contexts, files with " +
+        "domain signals (model, rules, events, use cases, persistence, tests, docs) and recurring type names " +
+        "(ubiquitous-language candidates). It is a starting point: read the files before drawing conclusions.",
       inputSchema: {
-        caminho: z.string().default(".").describe("Subdiretório a analisar, relativo à raiz do repositório"),
-        profundidade_arvore: z.number().int().min(1).max(6).default(3),
-        max_por_categoria: z.number().int().min(5).max(200).default(40),
+        path: z.string().default(".").describe("Subdirectory to analyze, relative to the repository root"),
+        tree_depth: z.number().int().min(1).max(6).default(3),
+        max_per_category: z.number().int().min(5).max(200).default(40),
       },
       annotations: READ_ONLY,
     },
-    guard(async ({ caminho, profundidade_arvore, max_por_categoria }) =>
+    guard(async ({ path, tree_depth, max_per_category }) =>
       ok(
-        await scanRepository(cfg.repoRoot, caminho, {
-          maxDepthTree: profundidade_arvore,
-          maxPerCategory: max_por_categoria,
+        await scanRepository(cfg.repoRoot, path, {
+          maxTreeDepth: tree_depth,
+          maxPerCategory: max_per_category,
           ignorePaths: await ignorePaths(),
         }),
       ),
@@ -80,93 +79,93 @@ export function registerTools(server: McpServer, cfg: CreatorConfig): void {
   );
 
   server.registerTool(
-    "ler_arquivo_repositorio",
+    "read_repository_file",
     {
-      title: "Ler arquivo do repositório",
-      description: "Lê um arquivo do código, com números de linha (para citar como evidência).",
+      title: "Read repository file",
+      description: "Reads a code file with line numbers (to cite as evidence).",
       inputSchema: {
-        caminho: z.string().describe("Caminho relativo à raiz do repositório"),
-        inicio: z.number().int().min(1).default(1),
-        max_linhas: z.number().int().min(1).max(2000).default(300),
+        path: z.string().describe("Path relative to the repository root"),
+        start: z.number().int().min(1).default(1),
+        max_lines: z.number().int().min(1).max(2000).default(300),
       },
       annotations: READ_ONLY,
     },
-    guard(async ({ caminho, inicio, max_linhas }) => {
-      const r = await readRepoFile(cfg.repoRoot, caminho, inicio, max_linhas);
-      return ok(`${r.caminho} (${r.total_linhas} linhas${r.truncado ? ", trecho" : ""})\n\n${r.conteudo}`);
+    guard(async ({ path, start, max_lines }) => {
+      const r = await readRepoFile(cfg.repoRoot, path, start, max_lines);
+      return ok(`${r.path} (${r.total_lines} lines${r.truncated ? ", excerpt" : ""})\n\n${r.content}`);
     }),
   );
 
   server.registerTool(
-    "buscar_no_repositorio",
+    "search_repository",
     {
-      title: "Buscar no repositório",
-      description: "Busca uma expressão regular (sem diferenciar maiúsculas) no código.",
+      title: "Search repository",
+      description: "Case-insensitive regular-expression search over the code.",
       inputSchema: {
-        padrao: z.string().min(1),
-        extensoes: z.array(z.string()).optional().describe('Ex.: ["ts", "py"]'),
-        limite: z.number().int().min(1).max(300).default(50),
+        pattern: z.string().min(1),
+        extensions: z.array(z.string()).optional().describe('E.g. ["ts", "py"]'),
+        limit: z.number().int().min(1).max(300).default(50),
       },
       annotations: READ_ONLY,
     },
-    guard(async ({ padrao, extensoes, limite }) =>
-      ok(await searchRepo(cfg.repoRoot, padrao, { extensoes, limite, ignorePaths: await ignorePaths() })),
+    guard(async ({ pattern, extensions, limit }) =>
+      ok(await searchRepo(cfg.repoRoot, pattern, { extensions, limit, ignorePaths: await ignorePaths() })),
     ),
   );
 
-  // ------------------------------------------------------------- perguntas
+  // ------------------------------------------------------------- questions
   server.registerTool(
-    "registrar_perguntas",
+    "add_questions",
     {
-      title: "Registrar perguntas ao usuário",
+      title: "Add questions for the user",
       description:
-        `Registra perguntas para validar o que foi inferido (máx. ${MAX_PER_ROUND} por rodada, ${MAX_OPEN_QUESTIONS} abertas). ` +
-        "Só pergunte o que o código não responde: motivação de regras, nomes de negócio, fronteiras entre contextos, " +
-        "se um comportamento é regra ou acidente/legado. Prefira confirmações com hipótese ou opções. " +
-        "Depois de registrar, apresente as perguntas ao usuário na conversa.",
-      inputSchema: { perguntas: z.array(questionInputSchema).min(1).max(MAX_PER_ROUND) },
+        `Records questions to validate what was inferred (max ${MAX_PER_ROUND} per round, ${MAX_OPEN_QUESTIONS} open). ` +
+        "Only ask what the code cannot answer: rule rationale, business names, boundaries between contexts, whether a " +
+        "behavior is a rule or an accident/legacy. Prefer confirmations with a hypothesis or options. " +
+        "After recording them, present the questions to the user in the conversation.",
+      inputSchema: { questions: z.array(questionInputSchema).min(1).max(MAX_PER_ROUND) },
       annotations: WRITE,
     },
-    guard(async ({ perguntas }) => ok(await (await questions()).add(perguntas))),
+    guard(async ({ questions: qs }) => ok(await (await questions()).add(qs))),
   );
 
   server.registerTool(
-    "listar_perguntas",
+    "list_questions",
     {
-      title: "Listar perguntas",
-      description: "Lista perguntas da criação (por padrão, apenas as abertas, por prioridade).",
-      inputSchema: { status: z.enum(["aberta", "respondida", "descartada", "todas"]).default("aberta") },
+      title: "List questions",
+      description: "Lists creation questions (by default only open ones, by priority).",
+      inputSchema: { status: z.enum(["open", "answered", "discarded", "all"]).default("open") },
       annotations: READ_ONLY,
     },
     guard(async ({ status }) => {
       const q = await questions();
-      if (status === "aberta") return ok(await q.open());
+      if (status === "open") return ok(await q.open());
       const all = await q.all();
-      return ok(status === "todas" ? all : all.filter((x) => x.status === status));
+      return ok(status === "all" ? all : all.filter((x) => x.status === status));
     }),
   );
 
   server.registerTool(
-    "responder_pergunta",
+    "answer_question",
     {
-      title: "Registrar resposta",
+      title: "Record answer",
       description:
-        "Registra a resposta do usuário. Em seguida atualize os documentos afetados (campo 'documentos' da pergunta) " +
-        "com as ferramentas do servidor cerebro.",
-      inputSchema: { id: z.string(), resposta: z.string().min(1) },
+        "Records the user's answer. Then update the affected documents (the question's 'documents' field) " +
+        "with the brain server's tools.",
+      inputSchema: { id: z.string(), answer: z.string().min(1) },
       annotations: WRITE,
     },
-    guard(async ({ id, resposta }) => ok(await (await questions()).answer(id, resposta))),
+    guard(async ({ id, answer }) => ok(await (await questions()).answer(id, answer))),
   );
 
   server.registerTool(
-    "descartar_pergunta",
+    "discard_question",
     {
-      title: "Descartar pergunta",
-      description: "Descarta uma pergunta que deixou de fazer sentido ou que o usuário preferiu não responder.",
-      inputSchema: { id: z.string(), motivo: z.string().optional() },
+      title: "Discard question",
+      description: "Discards a question that no longer makes sense or that the user preferred not to answer.",
+      inputSchema: { id: z.string(), reason: z.string().optional() },
       annotations: WRITE,
     },
-    guard(async ({ id, motivo }) => ok(await (await questions()).discard(id, motivo))),
+    guard(async ({ id, reason }) => ok(await (await questions()).discard(id, reason))),
   );
 }
