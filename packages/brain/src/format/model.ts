@@ -104,11 +104,36 @@ export const frontmatterSchema = z.object({
 });
 export type Frontmatter = z.infer<typeof frontmatterSchema>;
 
-export interface BrainDocument {
-  meta: Frontmatter;
-  body: string;
+/**
+ * Every concept is a folder: `main.md` holds the frontmatter and a concise
+ * description, `README.md` is the folder's generated index, and any other
+ * Markdown file in the folder is a detail (examples, history, edge cases...).
+ */
+export const MAIN_FILE = "main.md";
+export const INDEX_FILE = "README.md";
+/** Soft limit for main.md: above it, validation suggests moving content to detail files. */
+export const MAIN_WORD_TARGET = 500;
+
+/** A supporting file in a concept folder (plain Markdown, no frontmatter). */
+export interface DetailFile {
+  /** File name without ".md" (kebab-case). */
+  name: string;
   /** Path relative to the brain root. */
   path: string;
+  /** First "# " heading, or the name. */
+  title: string;
+  body: string;
+}
+
+export interface BrainDocument {
+  meta: Frontmatter;
+  /** Body of main.md. */
+  body: string;
+  /** Path of main.md, relative to the brain root. */
+  path: string;
+  /** The concept folder, relative to the brain root. */
+  dir: string;
+  details: DetailFile[];
 }
 
 const TYPE_FOLDER: Record<DocType, string> = {
@@ -121,12 +146,33 @@ const TYPE_FOLDER: Record<DocType, string> = {
   decision: "",
 };
 
-/** Canonical path of a document inside the brain. */
-export function pathFor(meta: Pick<Frontmatter, "id" | "type" | "context">): string {
-  if (meta.type === "context") return `contexts/${meta.id}/README.md`;
-  if (meta.type === "decision") return `decisions/${meta.id}.md`;
+/** Canonical folder of a concept inside the brain. */
+export function dirFor(meta: Pick<Frontmatter, "id" | "type" | "context">): string {
+  if (meta.type === "context") return `contexts/${meta.id}`;
+  if (meta.type === "decision") return `decisions/${meta.id}`;
   if (!meta.context) throw new Error(`Documents of type "${meta.type}" need a context.`);
-  return `contexts/${meta.context}/${TYPE_FOLDER[meta.type]}/${meta.id}.md`;
+  return `contexts/${meta.context}/${TYPE_FOLDER[meta.type]}/${meta.id}`;
+}
+
+/** Canonical path of a concept's main.md. */
+export function pathFor(meta: Pick<Frontmatter, "id" | "type" | "context">): string {
+  return `${dirFor(meta)}/${MAIN_FILE}`;
+}
+
+/** Detail files worth considering for each type, when main.md grows. Suggestions only. */
+export const DETAIL_SUGGESTIONS: Record<DocType, string[]> = {
+  context: ["history", "integrations", "team-and-processes"],
+  term: ["examples", "history"],
+  rule: ["examples", "edge-cases", "history", "legal-basis"],
+  aggregate: ["lifecycle", "invariants", "examples"],
+  event: ["payload", "consumers"],
+  "use-case": ["alternative-flows", "examples"],
+  decision: ["alternatives-considered", "follow-ups"],
+};
+
+/** Words of a Markdown text, ignoring HTML comments (template hints). */
+export function wordCount(markdown: string): number {
+  return markdown.replace(/<!--[\s\S]*?-->/g, " ").match(/\S+/g)?.length ?? 0;
 }
 
 /** Expected sections in the body of each type (used by templates and validation). */

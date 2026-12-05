@@ -105,7 +105,7 @@ describe("updates go through pull requests, never straight to the default branch
 
   it("the submit_changes tool refuses to submit a brain with validation errors", async () => {
     const { clone } = await clonedBrain();
-    await fs.writeFile(path.join(clone, "contexts/orders/README.md"), "---\nid: orders\ntype: context\ntitle: Orders\nrelated: [ghost]\n---\n");
+    await fs.writeFile(path.join(clone, "contexts/orders/main.md"), "---\nid: orders\ntype: context\ntitle: Orders\nrelated: [ghost]\n---\n");
     const t = await connect(createBrainServer({ root: clone }));
     expect(await t.callError("submit_changes", { title: "context(orders): break it", body: "should not go out" })).toMatch(
       /Fix the validation errors/,

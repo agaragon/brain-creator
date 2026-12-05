@@ -58,9 +58,9 @@ describe("brain CLI", () => {
     expect(await state()).toBe("empty");
 
     await fs.mkdir(path.join(root, "brain/contexts/sales"), { recursive: true });
-    await fs.writeFile(path.join(root, "brain/contexts/sales/README.md"), "---\nid: sales\ntype: context\ntitle: Sales\n---\n");
+    await fs.writeFile(path.join(root, "brain/contexts/sales/main.md"), "---\nid: sales\ntype: context\ntitle: Sales\n---\n");
     expect((await runCommand("status", { root })).output).toMatchObject({
-      state: "has_content", project: "P", format: 1, documents: 1, drafts: 1, mode: "github", remote: "me/p-brain",
+      state: "has_content", project: "P", format: 2, documents: 1, drafts: 1, mode: "github", remote: "me/p-brain",
     });
   });
 
@@ -69,7 +69,7 @@ describe("brain CLI", () => {
     await runCommand("init", { root, brainOverride: ".", project: "P" });
     expect((await runCommand("validate", { root })).failed).toBe(false);
     await fs.mkdir(path.join(root, "contexts/x"), { recursive: true });
-    await fs.writeFile(path.join(root, "contexts/x/README.md"), "---\nid: x\ntype: context\ntitle: X\nrelated: [y]\n---\n");
+    await fs.writeFile(path.join(root, "contexts/x/main.md"), "---\nid: x\ntype: context\ntitle: X\nrelated: [y]\n---\n");
     expect((await runCommand("validate", { root })).failed).toBe(true);
   });
 

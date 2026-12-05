@@ -109,24 +109,44 @@ order:
 
 ## Brain layout
 
+Every concept is a **folder**, never a single file. Its `main.md` holds the frontmatter and a concise
+description (about 500 words at most: a guideline, validation only warns); any other Markdown file in the folder
+is a **detail** with supporting material (examples, edge cases, history, legal basis...); `README.md` is the
+folder's generated index, which GitHub shows when the folder is opened.
+
 ```
 brain/
-  README.md                        # generated index
+  README.md                        # generated index of the whole brain (with the context map)
   CONVENTIONS.md                   # the format (generated)
   AGENTS.md, CLAUDE.md             # rules for agents
   .brain/manifest.json             # { format, project, description }
-  contexts/<context>/
-    README.md                      # type: context
-    glossary/<term>.md             # type: term
-    model/<aggregate>.md           # type: aggregate
-    rules/<rule>.md                # type: rule
-    events/<event>.md              # type: event
-    use-cases/<use-case>.md        # type: use-case
-  decisions/<adr>.md               # type: decision
+  contexts/<context>/              # type: context
+    main.md
+    README.md                      # generated: main document, details, concepts of the context, links
+    glossary/<term>/main.md        # type: term
+    model/<aggregate>/main.md      # type: aggregate
+    rules/<rule>/main.md           # type: rule
+    events/<event>/main.md         # type: event
+    use-cases/<use-case>/main.md   # type: use-case
+  decisions/<adr>/main.md          # type: decision
   .creation/                       # brain-creator state (disposable)
 ```
 
-Example document:
+For example, the concept of an account:
+
+```
+contexts/accounts/model/account/
+  main.md          # what an account is, its invariants and states, in a few paragraphs
+  README.md        # generated index: main document, details with summaries, links
+  lifecycle.md     # the full state machine
+  history.md       # why overdrafts stopped being allowed in 2024
+  examples.md
+```
+
+Details are plain Markdown (no frontmatter), titled by their first `# ` heading, and are searched together with
+`main.md`. The tools manage them with `save_detail`, `get_document(id, detail)` and `delete_detail`.
+
+Example `main.md`:
 
 ```markdown
 ---
@@ -149,10 +169,15 @@ An invoiced order cannot be cancelled.
 ## Rationale
 The tax invoice has already been issued; reversal happens through a return.
 ...
+See [edge cases](edge-cases.md).
 ```
 
-The format (frontmatter keys and values, section headings) is fixed; document content can be written in whatever
-language the team uses.
+The format (folders, frontmatter keys and values, section headings) is fixed; document content can be written in
+whatever language the team uses.
+
+**Format versions.** The manifest records the format. Format 2 introduced concept folders; a format 1 brain (one
+file per document) is reported by `brain_status` as `outdated_format`, and `init_brain` (or `brain init`) upgrades
+it, moving each document into its folder. The skills offer the upgrade and deliver it as a pull request.
 
 ## Search and knowledge graph
 
@@ -185,7 +210,8 @@ context map, which the index draws as a Mermaid diagram.
 
 **Search.** `search_brain` ranks with BM25 (id and title weigh more than the body), tolerates inflections
 ("orders" finds "order", "cancel" finds "cancellation") and ranks confirmed documents above drafts, leaving obsolete
-ones out unless asked. The glossary doubles as a synonym dictionary: a query for "client" also finds documents that
+ones out unless asked. `main.md` and every detail file are searched; a concept appears once, through its
+best-matching file (`file`), with the other matching files in `also_in`. The glossary doubles as a synonym dictionary: a query for "client" also finds documents that
 say "customer" when a term lists both, and the answer says which synonyms were added. Results carry a breadcrumb
 (`Orders > rule > ...`) and are also grouped by context.
 
@@ -196,7 +222,8 @@ plugin or of sending the content to an external API.
 ## MCP tools
 
 **brain**: `brain_status`, `connect_brain`, `init_brain`, `list_documents`, `get_document`, `search_brain`,
-`explore`, `find_by_code`, `get_template`, `save_document`, `confirm_document`, `mark_obsolete`, `submit_changes`, `validate_brain`, `check_drift`; prompt
+`explore`, `find_by_code`, `get_template`, `save_document`, `save_detail`, `delete_detail`, `confirm_document`,
+`mark_obsolete`, `submit_changes`, `validate_brain`, `check_drift`; prompt
 `maintain_brain`; resources `brain://index`, `brain://conventions` and `brain://document/{id}`.
 
 **brain-creator**: `analyze_repository`, `read_repository_file`, `search_repository`, `add_questions`,

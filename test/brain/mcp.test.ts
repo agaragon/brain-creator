@@ -10,8 +10,8 @@ describe("brain MCP server", () => {
     const { client } = await connect(createBrainServer({ root: await tmpDir() }));
     const tools = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(tools).toEqual([
-      "brain_status", "check_drift", "confirm_document", "connect_brain", "explore", "find_by_code", "get_document",
-      "get_template", "init_brain", "list_documents", "mark_obsolete", "save_document", "search_brain",
+      "brain_status", "check_drift", "confirm_document", "connect_brain", "delete_detail", "explore", "find_by_code", "get_document",
+      "get_template", "init_brain", "list_documents", "mark_obsolete", "save_detail", "save_document", "search_brain",
       "submit_changes", "validate_brain",
     ]);
     expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual(["maintain_brain"]);
@@ -71,7 +71,7 @@ describe("brain MCP server", () => {
     await t.call("save_document", { type: "context", id: "billing", title: "Billing", evidence: ["invoice.ts"] });
 
     // simulate an old document: last updated before the latest commit of invoice.ts
-    const file = path.join(project, "brain/contexts/billing/README.md");
+    const file = path.join(project, "brain/contexts/billing/main.md");
     await fs.writeFile(file, (await fs.readFile(file, "utf8")).replace(/updated_at: .*/, "updated_at: 2000-01-01"));
 
     const r = await t.call("check_drift");

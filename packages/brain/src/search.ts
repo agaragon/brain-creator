@@ -1,4 +1,4 @@
-import type { BrainDocument, DocType, Status } from "./format/model.js";
+import type { BrainDocument, DetailFile, DocType, Status } from "./format/model.js";
 
 /**
  * Lexical search tuned for a brain: tens to a few hundred documents, written
@@ -9,6 +9,8 @@ import type { BrainDocument, DocType, Status } from "./format/model.js";
  * - The glossary is the synonym dictionary: a query mentioning a term (or one of
  *   its synonyms) is expanded with the others, at half weight.
  * - Confirmed documents rank above drafts; obsolete ones are left out unless asked.
+ * - A concept's main.md and each of its detail files are searched separately; a
+ *   concept appears once, through its best-matching file.
  */
 
 export interface SearchOptions {
@@ -20,6 +22,10 @@ export interface SearchOptions {
 
 export interface SearchHit {
   doc: BrainDocument;
+  /** The detail file that matched best, when it was not main.md. */
+  detail?: DetailFile;
+  /** Other files of the concept that also matched ("main" or detail names). */
+  also_in: string[];
   score: number;
   excerpt: string;
   /** Query (or expansion) words found in the document. */
@@ -38,9 +44,13 @@ const TITLE_WEIGHT = 3;
 const EXPANSION_WEIGHT = 0.5;
 const STATUS_WEIGHT: Record<Status, number> = { confirmed: 1.2, draft: 1, obsolete: 0.5 };
 const SYNONYMS_SECTION = "Synonyms and terms to avoid";
+/** Details rank slightly below main.md on equal matches: main.md is the entry point. */
+const DETAIL_WEIGHT = 0.8;
 
 interface Indexed {
   doc: BrainDocument;
+  detail?: DetailFile;
+  text: string;
   title: Map<string, number>;
   body: Map<string, number>;
   length: number;
@@ -53,11 +63,12 @@ export function searchDocuments(all: BrainDocument[], query: string, opts: Searc
   const allTerms = unique(concepts.flatMap((c) => c.map((a) => a.term)));
 
   // statistics over the whole brain, so that filters do not change the ranking
-  const index = all.map(indexDoc);
+  const index = all.flatMap((d) => [indexDoc(d), ...d.details.map((x) => indexDetail(d, x))]);
   const avgLength = index.reduce((n, d) => n + d.length, 0) / Math.max(index.length, 1);
   const df = new Map(allTerms.map((term) => [term, index.filter((d) => tf(d, term) > 0).length]));
 
-  const hits: SearchHit[] = [];
+  const best = new Map<string, SearchHit>();
+  const matchedFiles = new Map<string, string[]>();
   for (const d of index) {
     const { meta } = d.doc;
     if (opts.type && meta.type !== opts.type) continue;
@@ -83,9 +94,18 @@ export function searchDocuments(all: BrainDocument[], query: string, opts: Searc
     }
     if (!score) continue;
     const coverage = covered / concepts.length;
-    score *= (0.5 + 0.5 * coverage) * STATUS_WEIGHT[meta.status];
-    hits.push({ doc: d.doc, score: round(score), excerpt: excerpt(d.doc.body, matched), matched });
+    score *= (0.5 + 0.5 * coverage) * STATUS_WEIGHT[meta.status] * (d.detail ? DETAIL_WEIGHT : 1);
+    const file = d.detail?.name ?? "main";
+    matchedFiles.set(meta.id, [...(matchedFiles.get(meta.id) ?? []), file]);
+    const current = best.get(meta.id);
+    if (!current || score > current.score) {
+      best.set(meta.id, { doc: d.doc, detail: d.detail, also_in: [], score: round(score), excerpt: excerpt(d.text, matched), matched });
+    }
   }
+  const hits = [...best.values()].map((h) => ({
+    ...h,
+    also_in: matchedFiles.get(h.doc.meta.id)!.filter((f) => f !== (h.detail?.name ?? "main")),
+  }));
   hits.sort((a, b) => b.score - a.score || a.doc.meta.id.localeCompare(b.doc.meta.id));
   return { hits: hits.slice(0, opts.limit ?? 10), expanded_with: phrases };
 }
@@ -120,7 +140,14 @@ function counts(tokens: string[]): Map<string, number> {
 function indexDoc(doc: BrainDocument): Indexed {
   const titleTokens = [...tokenize(doc.meta.id), ...tokenize(doc.meta.title)];
   const bodyTokens = tokenize(stripComments(doc.body));
-  return { doc, title: counts(titleTokens), body: counts(bodyTokens), length: titleTokens.length + bodyTokens.length };
+  return { doc, text: doc.body, title: counts(titleTokens), body: counts(bodyTokens), length: titleTokens.length + bodyTokens.length };
+}
+
+function indexDetail(doc: BrainDocument, detail: DetailFile): Indexed {
+  const text = detail.body.replace(/^#\s.*$/m, ""); // the heading is the title
+  const titleTokens = [...tokenize(detail.title), ...tokenize(doc.meta.title)];
+  const bodyTokens = tokenize(stripComments(text));
+  return { doc, detail, text, title: counts(titleTokens), body: counts(bodyTokens), length: titleTokens.length + bodyTokens.length };
 }
 
 function tf(d: Indexed, term: string): number {

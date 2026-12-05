@@ -20,6 +20,7 @@ without depending on this process.
 
 ## Phase 0: resume
 Call brain_status and follow its "state":
+- outdated_format: the brain must be upgraded first; that is done by the /brain-creator:create skill (step 1).
 - not_configured / missing / not_initialized: setup is not finished. It is done by the /brain-creator:create
   skill; do not create directories or repositories on your own.
 - empty: start at Phase 1.
@@ -54,8 +55,16 @@ it constrains, an aggregate or use case `emits` events, a use case `uses` aggreg
 `triggered_by` events, an entity is `part_of` its aggregate. These links are what agents follow later, so a
 document with no relations is usually unfinished. Use "related" only for links no relation describes.
 In each term, list the synonyms found in the code and the documentation ("Customer" vs "Client"): search uses
-them to find documents written with either word. When you do not know something (especially the RATIONALE of a rule),
-write the hypothesis marked as "_Hypothesis:_" and turn the doubt into a question.
+them to find documents written with either word. When you do not know something (especially the RATIONALE of a
+rule), write the hypothesis marked as "_Hypothesis:_" and turn the doubt into a question.
+
+Each concept is a folder. Its main.md (save_document) is the short version a reader needs first: about 500 words
+at most, usually much less. What would make it long goes in detail files of the same folder (save_detail):
+- long lists of examples and edge cases (`examples`, `edge-cases`);
+- the state machine of an aggregate in full (`lifecycle`), field-by-field event payloads (`payload`);
+- history, legal basis, alternatives considered.
+main.md keeps the essence and links to the details (`[Edge cases](edge-cases.md)`). Do not create details for the
+sake of it: most drafts need none; add them when the code or the user gives more than main.md should hold.
 
 ## Phase 4: questions for the user
 Record them with add_questions, at most 5 per round, and present them in the conversation, numbered.
@@ -82,8 +91,9 @@ pull requests. After creation, every change goes through a pull request (`/brain
 
 ## Phase 5: wrap-up
 Run validate_brain and fix the errors (broken relations included). Review the warnings about relations and the
-context map: an unexpected relation or a cycle between contexts is often a sign that a boundary is wrong. When there are no open questions left, the brain's `.creation/` directory
-(state of this creation) can be deleted; offer that to the user. Deliver the last changes as described above.
+context map: an unexpected relation or a cycle between contexts is often a sign that a boundary is wrong. A main.md
+over the word target means material should move to a detail file. When there are no open questions left, the
+brain's `.creation/` directory (state of this creation) can be deleted; offer that to the user. Deliver the last changes as described above.
 
 In github mode, offer to protect the default branch so the pull-request rule is enforced by GitHub (anyone may
 approve, so no minimum number of approvals):

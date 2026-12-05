@@ -56,9 +56,9 @@ beforeEach(async () => {
 
 describe("knowledge graph", () => {
   it("stores typed relations in the frontmatter and draws the context map in the index", async () => {
-    const file = await fs.readFile(path.join(root, "contexts/orders/rules/invoiced-order-cannot-be-cancelled.md"), "utf8");
+    const file = await fs.readFile(path.join(root, "contexts/orders/rules/invoiced-order-cannot-be-cancelled/main.md"), "utf8");
     expect(file).toContain("relations:\n  applies_to:\n    - order");
-    expect(await fs.readFile(path.join(root, "contexts/catalog/README.md"), "utf8")).not.toContain("relations");
+    expect(await fs.readFile(path.join(root, "contexts/catalog/main.md"), "utf8")).not.toContain("relations");
     const index = await fs.readFile(path.join(root, "README.md"), "utf8");
     expect(index).toContain("```mermaid");
     expect(index).toMatch(/c\d -->\|depends on\| c\d/);

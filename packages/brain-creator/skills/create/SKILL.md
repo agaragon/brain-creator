@@ -33,6 +33,7 @@ Call `brain_status` and follow its `state` field:
 | `not_configured` | Step 2 (choose an option). |
 | `missing` | The project already points to a brain on GitHub (`remote`) that is not on this machine. Go to step 3B using that `remote`, without asking which repository. |
 | `not_initialized` | The linked directory exists but is not a brain. Ask whether it may be initialized (`init_brain`); then step 4. |
+| `outdated_format` | The brain exists in an older format. Explain that `init_brain` upgrades it (one folder per concept) and that the upgrade goes out as a pull request; ask for permission, upgrade, `submit_changes`, then treat it as `has_content`. |
 | `empty` | Setup is done, content is missing: step 4. |
 | `has_content` | The brain already exists. Say where it is and summarize it. Ask whether the user wants to continue the creation (step 4, useful if it was interrupted) or prefers to maintain what exists with `/brain:maintain`. In the latter case, stop. |
 

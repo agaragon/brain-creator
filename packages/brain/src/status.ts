@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { LINK_FILE, resolveBrain } from "./config.js";
-import { isBrain, readManifest } from "./format/manifest.js";
+import { FORMAT_VERSION, isBrain, readManifest } from "./format/manifest.js";
 import { BrainStore } from "./store.js";
 
 export type BrainState =
@@ -11,6 +11,8 @@ export type BrainState =
   | "missing"
   /** the directory exists but is not a brain */
   | "not_initialized"
+  /** a brain in an older format: init_brain upgrades it */
+  | "outdated_format"
   /** a brain with no documents */
   | "empty"
   | "has_content";
@@ -54,6 +56,16 @@ export async function inspect(root: string, override?: string): Promise<BrainSta
     return { ...info, brain_is_git_repo: git, state: "not_initialized", message: "The directory exists but is not a brain." };
   }
   const manifest = (await readManifest(res.brainRoot))!;
+  if (manifest.format < FORMAT_VERSION) {
+    return {
+      ...info,
+      project: manifest.project,
+      format: manifest.format,
+      brain_is_git_repo: git,
+      state: "outdated_format",
+      message: `The brain uses format ${manifest.format}; the current format is ${FORMAT_VERSION} (one folder per concept).`,
+    };
+  }
   const { docs } = await new BrainStore(res.brainRoot).loadAll();
   const count = (s: string) => docs.filter((d) => d.meta.status === s).length;
   const [drafts, confirmed, obsolete] = [count("draft"), count("confirmed"), count("obsolete")];

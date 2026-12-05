@@ -10,8 +10,11 @@ import { z } from "zod";
 export const MANIFEST_DIR = ".brain";
 export const MANIFEST_FILE = `${MANIFEST_DIR}/manifest.json`;
 
-/** Version of the format described in CONVENTIONS.md. */
-export const FORMAT_VERSION = 1;
+/**
+ * Version of the format described in CONVENTIONS.md.
+ * 1: one Markdown file per document. 2: one folder per concept (main.md + details).
+ */
+export const FORMAT_VERSION = 2;
 
 export const manifestSchema = z.object({
   format: z.number().int().positive(),
@@ -42,6 +45,16 @@ export async function isBrain(dir: string): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** A brain in an older format: init_brain upgrades it. */
+export class OutdatedFormatError extends Error {
+  constructor(readonly format: number) {
+    super(
+      `This brain uses format ${format}; the current format is ${FORMAT_VERSION}. Upgrade it with init_brain (or ` +
+        "'brain init'): it moves every document into its own folder. Review the result and submit it as a pull request.",
+    );
   }
 }
 

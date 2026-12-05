@@ -42,7 +42,7 @@ export async function runCommand(command: string, o: CliOptions): Promise<CliRes
       if (!o.project) throw new Error("--project is required.");
       const res = await resolveBrain(o.root, o.brainOverride);
       if (!res.found) throw new Error(`${res.reason} Run 'connect' first.`);
-      return { output: { brain: res.brainRoot, created: await new BrainStore(res.brainRoot).init(o.project, o.description) } };
+      return { output: { brain: res.brainRoot, ...(await new BrainStore(res.brainRoot).init(o.project, o.description)) } };
     }
 
     default:

@@ -20,13 +20,13 @@ describe("self-describing brain", () => {
 
     const conventions = await fs.readFile(path.join(root, "CONVENTIONS.md"), "utf8");
     expect(conventions).toContain(`format ${FORMAT_VERSION}`);
-    expect(conventions).toContain("`contexts/<context>/rules/<id>.md`");
+    expect(conventions).toContain("`contexts/<context>/rules/<id>/`");
     expect(conventions).toContain("`Rationale`");
     expect(await fs.readFile(path.join(root, "AGENTS.md"), "utf8")).toContain("CONVENTIONS.md");
     expect(await fs.readFile(path.join(root, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
 
     await fs.writeFile(path.join(root, "AGENTS.md"), "customized");
-    expect(await brain.init("Another name")).toEqual([]);
+    expect(await brain.init("Another name")).toEqual({ created: [] });
     expect(await fs.readFile(path.join(root, "AGENTS.md"), "utf8")).toBe("customized");
     expect((await readManifest(root))!.project).toBe("Shop");
   });
@@ -55,11 +55,11 @@ describe("BrainStore", () => {
       context: "orders", body: RULE_BODY, status: "draft", origin: "inferred",
       evidence: ["src/order.ts:5"], related: ["orders"],
     });
-    expect(r.path).toBe("contexts/orders/rules/invoiced-order-cannot-be-cancelled.md");
+    expect(r.path).toBe("contexts/orders/rules/invoiced-order-cannot-be-cancelled/main.md");
     expect(await fs.readFile(path.join(root, r.path), "utf8")).toMatch(/^---\nid: invoiced-order-cannot-be-cancelled\ntype: rule\n/);
     const index = await fs.readFile(path.join(root, "README.md"), "utf8");
     expect(index).toContain("# Brain: Shop");
-    expect(index).toContain("[An invoiced order cannot be cancelled](contexts/orders/rules/invoiced-order-cannot-be-cancelled.md)");
+    expect(index).toContain("[An invoiced order cannot be cancelled](contexts/orders/rules/invoiced-order-cannot-be-cancelled/main.md)");
   });
 
   it("uses the template when the body is omitted and keeps the body when only the status changes", async () => {
@@ -78,7 +78,7 @@ describe("BrainStore", () => {
     const term = { type: "term" as const, id: "invoice", title: "Invoice", status: "draft" as const, origin: "inferred" as const, evidence: [], related: [] };
     await brain.save({ ...term, context: "orders" });
     await brain.save({ ...term, context: "billing" });
-    expect((await brain.list({ type: "term" })).map((d) => d.path)).toEqual(["contexts/billing/glossary/invoice.md"]);
+    expect((await brain.list({ type: "term" })).map((d) => d.path)).toEqual(["contexts/billing/glossary/invoice/main.md"]);
     await expect(brain.save({ ...term, type: "rule", context: "billing" })).rejects.toThrow(/unique/);
   });
 
@@ -95,19 +95,19 @@ describe("BrainStore", () => {
 describe("validateBrain", () => {
   it("reports integrity errors and incomplete content", async () => {
     await brain.save({ ...context("orders"), status: "confirmed", evidence: ["does/not/exist.ts"], related: ["ghost"] });
-    await fs.mkdir(path.join(root, "contexts/x/rules"), { recursive: true });
-    await fs.writeFile(path.join(root, "contexts/x/rules/r.md"), "---\nid: r\ntype: rule\ntitle: R\ncontext: unknown\n---\n" + RULE_BODY);
+    await fs.mkdir(path.join(root, "contexts/x/rules/r"), { recursive: true });
+    await fs.writeFile(path.join(root, "contexts/x/rules/r/main.md"), "---\nid: r\ntype: rule\ntitle: R\ncontext: unknown\n---\n" + RULE_BODY);
     await fs.writeFile(path.join(root, "contexts/x/loose.md"), "no frontmatter");
 
     const messages = (await validateBrain(brain, root)).map((i) => `${i.level}:${i.message}`);
     expect(messages).toEqual(expect.arrayContaining([
       'error:related document "ghost" does not exist',
       'error:context "unknown" does not exist',
-      "error:file has no YAML frontmatter",
+      "error:not inside a concept folder: every document is a folder with a main.md (e.g. loose/main.md)",
       'warning:empty section: "Purpose"',
       "warning:confirmed but with origin 'inferred'",
       "warning:evidence not found in the code repository: does/not/exist.ts",
-      "warning:expected location: contexts/unknown/rules/r.md",
+      "warning:expected location: contexts/unknown/rules/r/main.md",
     ]));
     // without a linked code project, evidence is not checked
     expect((await validateBrain(brain)).some((i) => i.message.includes("evidence"))).toBe(false);

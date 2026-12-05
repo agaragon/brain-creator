@@ -4,7 +4,9 @@ import { LINK_FILE, resolveBrain, writeProjectLink } from "../config.js";
 import { detectDrift } from "../drift.js";
 import { submitChanges } from "../git.js";
 import {
+  DETAIL_SUGGESTIONS,
   DOC_TYPES,
+  MAIN_WORD_TARGET,
   ORIGINS,
   RELATIONS,
   SECTIONS,
@@ -13,7 +15,9 @@ import {
   relationsSchema,
   slugSchema,
   templateBody,
+  wordCount,
 } from "../format/model.js";
+import { summarize } from "../format/markdown.js";
 import { BrainGraph } from "../graph.js";
 import { inspect, type BrainState } from "../status.js";
 import { BrainStore } from "../store.js";
@@ -51,6 +55,9 @@ const NEXT_STEP: Record<BrainState, string> = {
     "To create a new one from the code, use the brain-creator plugin (/brain-creator:create).",
   missing: "The linked brain is not on this machine: clone the repository given in 'remote' into 'brain'.",
   not_initialized: "The directory is not a brain: call init_brain if that is the intent.",
+  outdated_format:
+    "Ask the user whether to upgrade the brain with init_brain (it moves every document into its own folder), then " +
+    "deliver the upgrade as a pull request with submit_changes.",
   empty: "The brain has no documents. To fill it from the code, use brain-creator; or create documents with save_document.",
   has_content: "Ready for querying and maintenance (prompt maintain_brain).",
 };
@@ -121,6 +128,7 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
       title: "Initialize brain",
       description:
         "Creates the structure of an empty brain in the linked directory: manifest, CONVENTIONS.md, AGENTS.md and index. " +
+        "On a brain in an older format, upgrades it (moves documents into concept folders and rewrites AGENTS.md). " +
         "Idempotent: never deletes or overwrites documents.",
       inputSchema: {
         project: z.string().min(1).describe("Project name"),
@@ -130,7 +138,7 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
     },
     guard(async ({ project, description }) => {
       const { brain, brainRoot } = await ctx();
-      return ok({ brain: brainRoot, created: await brain.init(project, description) });
+      return ok({ brain: brainRoot, ...(await brain.init(project, description)) });
     }),
   );
 
@@ -166,17 +174,38 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
     {
       title: "Get document",
       description:
-        "Returns the full content of a brain document by id, plus its links: typed relations in both directions " +
-        "(e.g. a rule's 'applies_to' shows on the aggregate as 'constrained_by'), 'related' and context membership.",
-      inputSchema: { id: slugSchema },
+        "Returns a concept: its main.md (frontmatter and concise body), the list of its detail files (name, title, " +
+        "summary) and its links (typed relations in both directions, 'related' and context membership). Pass " +
+        "'detail' to read one detail file instead. Read main.md first and open details only when the question needs them.",
+      inputSchema: {
+        id: slugSchema,
+        detail: slugSchema.optional().describe("Name of a detail file (without .md), from the 'details' list"),
+      },
       annotations: READ_ONLY,
     },
-    guard(async ({ id }) => {
-      const { docs } = await (await ctx()).brain.loadAll();
+    guard(async ({ id, detail }) => {
+      const { brain } = await ctx();
+      if (detail) {
+        const d = await brain.getDetail(id, detail);
+        return ok({ id, detail: d.name, title: d.title, path: d.path, words: wordCount(d.body), body: d.body });
+      }
+      const { docs } = await brain.loadAll();
       const graph = new BrainGraph(docs);
       const d = graph.byId.get(id);
       if (!d) throw new Error(`Document not found: ${id}`);
-      return ok({ ...d.meta, path: d.path, body: d.body, links: graph.links(id, { includeObsolete: true }) });
+      return ok({
+        ...d.meta,
+        path: d.path,
+        words: wordCount(d.body),
+        body: d.body,
+        details: d.details.map((x) => ({
+          name: x.name,
+          title: x.title,
+          summary: summarize(x.body.replace(/^#\s.*$/m, "")),
+          words: wordCount(x.body),
+        })),
+        links: graph.links(id, { includeObsolete: true }),
+      });
     }),
   );
 
@@ -185,9 +214,11 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
     {
       title: "Search the brain",
       description:
-        "Ranked search over brain documents (BM25; accent- and case-insensitive; tolerant to plurals and word " +
+        "Ranked search over brain concepts, main.md and detail files (BM25; accent- and case-insensitive; tolerant to plurals and word " +
         "endings). Queries are expanded with synonyms from the glossary (term documents). Confirmed documents rank " +
-        "above drafts; obsolete ones are left out unless include_obsolete. Results come grouped by context too. " +
+        "above drafts; obsolete ones are left out unless include_obsolete. Each concept appears once: 'file' is its " +
+        "best-matching file ('main' or a detail name, readable with get_document) and 'also_in' the other matches. " +
+        "Results come grouped by context too. " +
         "Use it before answering business questions, then explore the best hits for connected documents.",
       inputSchema: {
         query: z.string().min(1),
@@ -214,6 +245,8 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
           breadcrumb: [ctxId ? titles.get(ctxId) ?? ctxId : "Decisions", h.doc.meta.type === "context" ? undefined : h.doc.meta.type, h.doc.meta.title]
             .filter(Boolean)
             .join(" > "),
+          file: h.detail ? h.detail.name : "main",
+          also_in: h.also_in,
           score: h.score,
           matched: h.matched,
           excerpt: h.excerpt,
@@ -290,6 +323,8 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
         type,
         sections: SECTIONS[type],
         template_body: templateBody(type),
+        main_word_target: MAIN_WORD_TARGET,
+        suggested_details: DETAIL_SUGGESTIONS[type],
         relations: Object.fromEntries(relationsFor(type).map((r) => [r, { to: RELATIONS[r].to, hint: RELATIONS[r].hint }])),
       }),
     ),
@@ -301,7 +336,9 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
     {
       title: "Save document",
       description:
-        "Creates or updates a brain document. Deduced knowledge is saved with status 'draft' and origin 'inferred', with " +
+        "Creates or updates a concept's main.md (each concept is a folder). Keep main.md concise, around " +
+        `${MAIN_WORD_TARGET} words at most: what a reader needs first. Longer material (examples, edge cases, history, ` +
+        "data) goes in detail files of the same folder, with save_detail. Deduced knowledge is saved with status 'draft' and origin 'inferred', with " +
         "evidence (path[:line]). Knowledge stated by a person: origin 'user'. The body follows the sections from " +
         "get_template; if omitted, the current body (or the template) is kept. Link documents with typed 'relations' " +
         "(see get_template for the ones each type uses); 'related' is for links no relation describes. Regenerates the index.",
@@ -357,6 +394,43 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
       const doc = await (await ctx()).brain.setStatus(id, "obsolete");
       return ok({ id, status: doc.meta.status, path: doc.path });
     }),
+  );
+
+  server.registerTool(
+    "save_detail",
+    {
+      title: "Save a detail file",
+      description:
+        "Creates or replaces a detail file in a concept's folder: supporting material that would make main.md too " +
+        "long (examples, edge cases, history, legal basis, data). Plain Markdown, no frontmatter; the title becomes " +
+        "its '# ' heading. Link to it from main.md when useful ([Examples](examples.md)). Regenerates the indexes.",
+      inputSchema: {
+        id: slugSchema.describe("Id of the concept the detail belongs to"),
+        name: slugSchema.describe("File name without .md, kebab-case (e.g. examples, edge-cases, history)"),
+        title: z.string().min(1),
+        body: z.string().min(1).describe("Markdown content"),
+      },
+      annotations: { ...WRITE, idempotentHint: true },
+    },
+    guard(async ({ id, name, title, body }) => {
+      const { brain, codeRoot } = await ctx();
+      const d = await brain.saveDetail(id, name, title, body);
+      const issues = (await validateBrain(brain, codeRoot)).filter((i) => i.document === d.path);
+      return ok({ saved: d.path, id, detail: d.name, words: wordCount(d.body), issues });
+    }),
+  );
+
+  server.registerTool(
+    "delete_detail",
+    {
+      title: "Delete a detail file",
+      description:
+        "Removes a detail file from a concept's folder, e.g. after merging its content elsewhere. Concepts themselves " +
+        "are never deleted: mark them obsolete.",
+      inputSchema: { id: slugSchema, name: slugSchema },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    },
+    guard(async ({ id, name }) => ok({ deleted: await (await ctx()).brain.deleteDetail(id, name) })),
   );
 
   server.registerTool(

@@ -9,13 +9,18 @@ The format conventions are in `CONVENTIONS.md`, at the root of the brain.
 - One rule per document, in business language.
 - Only mark `confirmed` what a person validated. What you deduced goes in as `draft` / `inferred`.
 - Do not delete knowledge: what no longer applies becomes `obsolete` (and its replacement `supersedes` it).
+- Each concept is a folder: `main.md` stays concise (about 500 words at most); examples, edge cases, history and
+  other supporting material go in detail files of the folder (`save_detail`). When a change would make `main.md`
+  long, move material to a detail instead, and link it from `main.md`. When reading, open details only if needed.
 - Keep the graph connected: link new documents with typed `relations` (`get_template` lists the ones each type
   uses) and add new synonyms to the glossary term they belong to.
 - Small, frequent changes are better than big reviews.
 - Write document content in the language the team uses (look at existing documents; ask if unclear).
 
 ## Start
-Call `brain_status`. If no brain is linked, explain the options it gives and stop.
+Call `brain_status`. If no brain is linked, explain the options it gives and stop. If it reports
+`outdated_format`, offer the upgrade: `init_brain` moves every document into its own folder; deliver it as its own
+pull request (`submit_changes`, title `chore: upgrade the brain format`) before any other change.
 Then identify what the user wants and follow the matching activity. If it is not clear, offer the four.
 
 ## Activities

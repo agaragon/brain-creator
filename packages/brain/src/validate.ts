@@ -1,6 +1,17 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { type BrainDocument, CONTEXTUAL_TYPES, type DocType, RELATIONS, RELATION_NAMES, SECTIONS, pathFor } from "./format/model.js";
+import {
+  type BrainDocument,
+  CONTEXTUAL_TYPES,
+  type DocType,
+  MAIN_WORD_TARGET,
+  RELATIONS,
+  RELATION_NAMES,
+  SECTIONS,
+  SLUG_RE,
+  pathFor,
+  wordCount,
+} from "./format/model.js";
 import { MANIFEST_FILE } from "./format/manifest.js";
 import type { BrainStore } from "./store.js";
 
@@ -53,6 +64,7 @@ export async function validateBrain(store: BrainStore, codeRoot?: string): Promi
       if (!ids.has(r)) issues.push({ level: "error", document: d.path, message: `related document "${r}" does not exist` });
     }
     issues.push(...checkRelations(d, byId));
+    issues.push(...(await checkFolder(store.root, d)));
     for (const s of SECTIONS[meta.type]) {
       const re = new RegExp(`^##\\s+${escapeRe(s.title)}\\s*\\n([\\s\\S]*?)(?=^##\\s|$(?![\\s\\S]))`, "m");
       const m = re.exec(d.body);
@@ -77,6 +89,37 @@ export async function validateBrain(store: BrainStore, codeRoot?: string): Promi
     }
   }
   issues.push(...contextCycles(docs));
+  return issues;
+}
+
+/** main.md stays concise; details are well named and not empty; relative links between files resolve. */
+async function checkFolder(root: string, d: BrainDocument): Promise<ValidationIssue[]> {
+  const issues: ValidationIssue[] = [];
+  const words = wordCount(d.body);
+  if (words > MAIN_WORD_TARGET) {
+    issues.push({
+      level: "warning",
+      document: d.path,
+      message: `main.md has ${words} words (aim for about ${MAIN_WORD_TARGET}): move supporting material to detail files in the folder`,
+    });
+  }
+  for (const x of d.details) {
+    if (!SLUG_RE.test(x.name)) issues.push({ level: "warning", document: x.path, message: "detail file names should be kebab-case" });
+    if (!x.body.replace(/^#\s.*$/m, "").replace(/<!--[\s\S]*?-->/g, "").trim()) {
+      issues.push({ level: "warning", document: x.path, message: "empty detail file" });
+    }
+  }
+  for (const file of [{ path: d.path, body: d.body }, ...d.details]) {
+    for (const m of file.body.matchAll(/\]\(([^)\s#]+\.md)(?:#[^)]*)?\)/g)) {
+      const target = m[1]!;
+      if (/^[a-z]+:/i.test(target)) continue; // absolute URL
+      try {
+        await fs.access(path.resolve(root, path.dirname(file.path), target));
+      } catch {
+        issues.push({ level: "warning", document: file.path, message: `broken link: ${target}` });
+      }
+    }
+  }
   return issues;
 }
 
