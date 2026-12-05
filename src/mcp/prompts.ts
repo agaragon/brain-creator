@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { MAX_PER_ROUND } from "../core/questions/store.js";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 /**
  * O servidor não chama nenhum LLM: quem raciocina é o agente conectado.
@@ -8,63 +10,27 @@ import { MAX_PER_ROUND } from "../core/questions/store.js";
  * o cérebro usando as ferramentas do servidor.
  */
 
-export const CREATE_BRAIN_METHOD = `
-Você vai construir o "cérebro" deste projeto: a fonte da verdade sobre o domínio
-e as regras de negócio, organizada por contextos delimitados (DDD), escrita para
-ser lida por pessoas e consultada por agentes.
+/**
+ * O método vive em skills/criar-cerebro/metodo.md: a mesma fonte é lida
+ * pela skill (setup) e servida pelo prompt MCP criar_cerebro.
+ */
+export const METHOD_RELATIVE_PATH = "skills/criar-cerebro/metodo.md";
 
-## Princípios
-- Negócio primeiro: escreva na linguagem do negócio, não na do código. O código é evidência, não o conteúdo.
-- Nada sem evidência: todo documento inferido cita os arquivos (e linhas) que o sustentam.
-- Inferido ≠ verdade: o que vem do código entra como status "rascunho", origem "inferido". Só vira "confirmado" quando o usuário valida.
-- Pouco e certo é melhor que muito e duvidoso: prefira 5 regras bem fundamentadas a 30 superficiais.
-- Respeite o tempo do usuário: perguntas curtas, poucas, e só sobre o que o código não pode responder.
+let cachedMethod: string | undefined;
 
-## Fase 0: retomar
-Chame status_cerebro. Se o cérebro já existe, continue de onde parou (perguntas abertas, rascunhos) em vez de recomeçar.
-Se não existe, chame inicializar_cerebro (pergunte o nome do projeto só se não for óbvio pelo repositório).
-
-## Fase 1: reconhecimento
-1. analisar_repositorio para obter stack, estrutura, módulos candidatos e arquivos com sinais de domínio.
-2. Leia primeiro a documentação existente (README, docs/, ADRs): é a forma mais barata de entender o propósito.
-3. Leia os arquivos de modelo e persistência (entidades, schemas, migrations): revelam os conceitos e seus estados.
-4. Leia regras, validações e casos de uso: revelam as regras de negócio.
-5. Testes com nomes descritivos costumam ser as regras mais explícitas do sistema; leia-os.
-6. Use buscar_no_repositorio para seguir um conceito pelo código (onde é criado, alterado, validado).
-Não tente ler tudo: amostre com critério e aprofunde onde há densidade de domínio.
-
-## Fase 2: mapa de contextos
-Proponha os contextos delimitados (normalmente de 2 a 6). Para cada um, salve um documento tipo "contexto"
-(rascunho) com propósito, responsabilidades e relações. Os módulos do código são pistas, não a resposta:
-um módulo técnico ("utils", "shared") não é contexto; um contexto pode estar espalhado em vários módulos.
-Apresente o mapa ao usuário em poucas linhas antes de seguir: é a decisão de maior impacto.
-
-## Fase 3: rascunho por contexto
-Para cada contexto, em ordem de importância para o negócio:
-- termos: conceitos centrais da linguagem ubíqua (o que significam para o negócio, sinônimos, onde estão no código);
-- agregados: invariantes e ciclo de vida/estados;
-- regras: uma regra por documento, com enunciado verificável e onde é aplicada;
-- eventos e casos de uso quando forem relevantes.
-Use obter_template(tipo) para as seções. Ids em kebab-case, descritivos e únicos.
-Ligue documentos com "relacionados". Quando não souber algo (principalmente a MOTIVAÇÃO de uma regra),
-escreva a hipótese marcada como "_Hipótese:_" e transforme a dúvida em pergunta.
-
-## Fase 4: perguntas ao usuário
-Registre com registrar_perguntas no máximo ${MAX_PER_ROUND} por rodada e apresente-as na conversa, numeradas.
-Boas perguntas:
-- confirmam uma hipótese ("Entendi que um pedido só pode ser cancelado antes do faturamento. Correto?");
-- oferecem opções quando há ambiguidade;
-- separam regra de acidente ("O limite de 3 tentativas é regra de negócio ou só uma configuração técnica?");
-- esclarecem nomes ("No código aparece 'Customer' e 'Client'. Para o negócio são a mesma coisa?");
-- delimitam fronteiras ("Cobrança e Faturamento são áreas distintas na empresa?").
-Não pergunte o que dá para descobrir lendo o código, nem detalhes de implementação.
-Para cada resposta: responder_pergunta, atualize os documentos afetados (origem "usuario" quando o conteúdo veio da resposta)
-e confirmar_documento quando o usuário validou o documento. Se o usuário quiser parar, pare: rascunhos são um resultado válido.
-
-## Fase 5: fechamento
-Rode validar_cerebro e corrija os erros. Termine com um resumo curto: contextos, número de documentos
-confirmados e em rascunho, perguntas pendentes e o que valeria aprofundar na próxima sessão.
-`.trim();
+export function loadCreateBrainMethod(): string {
+  if (cachedMethod) return cachedMethod;
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 6; i++) {
+    const candidate = path.join(dir, METHOD_RELATIVE_PATH);
+    if (existsSync(candidate)) {
+      cachedMethod = readFileSync(candidate, "utf8").replace(/^# .*\n+/, "").trim();
+      return cachedMethod;
+    }
+    dir = path.dirname(dir);
+  }
+  throw new Error(`Método não encontrado (${METHOD_RELATIVE_PATH}).`);
+}
 
 export const FEEDBACK_METHOD = `
 Você vai incorporar um feedback ao cérebro do projeto.
@@ -95,7 +61,7 @@ export function registerPrompts(server: McpServer): void {
           content: {
             type: "text",
             text:
-              CREATE_BRAIN_METHOD +
+              loadCreateBrainMethod() +
               (foco ? `\n\n## Foco desta sessão\nComece por: ${foco}. Mapeie os demais contextos só o suficiente para delimitar este.` : ""),
           },
         },

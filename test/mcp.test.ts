@@ -25,8 +25,8 @@ async function call(name: string, args: Record<string, unknown> = {}) {
 }
 
 beforeAll(async () => {
-  brainRoot = await fs.mkdtemp(path.join(os.tmpdir(), "brain-mcp-"));
-  const server = createServer({ repoRoot: FIXTURE, brainRoot });
+  brainRoot = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "brain-mcp-")), "cerebro");
+  const server = createServer({ repoRoot: FIXTURE, brainOverride: brainRoot });
   const [a, b] = InMemoryTransport.createLinkedPair();
   client = new Client({ name: "teste", version: "0" });
   await Promise.all([server.connect(a), client.connect(b)]);
@@ -48,12 +48,17 @@ describe("servidor MCP", () => {
     expect(prompts).toEqual(["criar_cerebro", "aplicar_feedback"]);
 
     const p = await client.getPrompt({ name: "criar_cerebro", arguments: { foco: "faturamento" } });
-    expect((p.messages[0]!.content as { text: string }).text).toContain("Comece por: faturamento");
+    const promptText = (p.messages[0]!.content as { text: string }).text;
+    expect(promptText).toContain("## Fase 0: retomar");
+    expect(promptText).toContain("Comece por: faturamento");
   });
 
   it("executa o fluxo completo de criação", async () => {
-    expect((await call("status_cerebro")).existe).toBe(false);
+    expect((await call("status_cerebro")).situacao).toBe("ausente");
+    await fs.mkdir(brainRoot, { recursive: true });
+    expect((await call("status_cerebro")).situacao).toBe("nao_inicializado");
     await call("inicializar_cerebro", { projeto: "Loja" });
+    expect((await call("status_cerebro")).situacao).toBe("vazio");
 
     const scan = await call("analisar_repositorio");
     expect(scan.contextos_candidatos.map((c: { nome: string }) => c.nome)).toContain("pedidos");
@@ -88,12 +93,37 @@ describe("servidor MCP", () => {
     expect((resource.contents[0] as { text: string }).text).toContain("status: confirmado");
 
     const status = await call("status_cerebro");
-    expect(status).toMatchObject({ documentos: 2, erros: 0 });
+    expect(status).toMatchObject({ situacao: "em_construcao", documentos: 2, confirmados: 1, erros: 0 });
   });
 
   it("devolve erros como resultado da ferramenta", async () => {
     const r = await client.callTool({ name: "ler_arquivo_repositorio", arguments: { caminho: "../../etc/passwd" } });
     expect(r.isError).toBe(true);
     expect(text(r)).toMatch(/fora da raiz/);
+  });
+});
+
+describe("servidor MCP sem cérebro configurado", () => {
+  it("orienta a rodar a skill e passa a funcionar quando .cerebro.json aparece, sem reiniciar", async () => {
+    const project = await fs.mkdtemp(path.join(os.tmpdir(), "proj-"));
+    const server = createServer({ repoRoot: project });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: "t", version: "0" });
+    await Promise.all([server.connect(a), c.connect(b)]);
+
+    const st = JSON.parse(text(await c.callTool({ name: "status_cerebro", arguments: {} })));
+    expect(st.situacao).toBe("nao_configurado");
+    expect(st.proximo_passo).toContain("/brain-creator:criar-cerebro");
+
+    const r = await c.callTool({ name: "listar_documentos", arguments: {} });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain("não configurado");
+
+    await fs.writeFile(path.join(project, ".cerebro.json"), JSON.stringify({ modo: "local", caminho: "cerebro" }));
+    await fs.mkdir(path.join(project, "cerebro"));
+    await c.callTool({ name: "inicializar_cerebro", arguments: { projeto: "P" } });
+    const st2 = JSON.parse(text(await c.callTool({ name: "status_cerebro", arguments: {} })));
+    expect(st2).toMatchObject({ situacao: "vazio", modo: "local", cerebro: path.join(project, "cerebro") });
+    await c.close();
   });
 });

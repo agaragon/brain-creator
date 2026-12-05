@@ -1,0 +1,14 @@
+{
+  "name": "brain-creator",
+  "owner": {
+    "name": "agaragon"
+  },
+  "description": "Plugin brain-creator: setup e servidor MCP para o cérebro do projeto.",
+  "plugins": [
+    {
+      "name": "brain-creator",
+      "source": "./",
+      "description": "Skill de setup e servidor MCP para o cérebro do projeto."
+    }
+  ]
+}

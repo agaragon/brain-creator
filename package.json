@@ -1,19 +1,21 @@
 {
   "name": "brain-creator",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Servidor MCP para criar e consultar o 'cérebro' de um projeto: a fonte da verdade sobre o domínio e as regras de negócio.",
   "type": "module",
   "bin": {
-    "brain-creator": "dist/index.js"
+    "brain-creator": "dist/brain-creator.mjs"
   },
-  "main": "dist/index.js",
+  "main": "dist/brain-creator.mjs",
   "files": [
-    "dist"
+    "dist/brain-creator.mjs",
+    "skills"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "bundle": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=esm --minify --legal-comments=eof --outfile=dist/brain-creator.mjs --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\"",
     "dev": "tsx src/index.ts",
-    "start": "node dist/index.js",
+    "start": "node dist/brain-creator.mjs",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
@@ -28,6 +30,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

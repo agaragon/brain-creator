@@ -1,6 +1,6 @@
 # brain-creator
 
-Servidor [MCP](https://modelcontextprotocol.io) que ajuda a **criar e manter o "cérebro" de um projeto**: a
+Plugin do Claude Code (skill de setup + servidor [MCP](https://modelcontextprotocol.io)) que ajuda a **criar e manter o "cérebro" de um projeto**: a
 fonte da verdade sobre o domínio e as regras de negócio, organizada por contextos delimitados (DDD), legível por
 pessoas e consultável por agentes de IA.
 
@@ -8,9 +8,11 @@ O brain-creator não vem com conteúdo. Ele fornece:
 
 1. **Uma estrutura** para o cérebro: Markdown com frontmatter, versionável no Git, com tipos de documento
    inspirados em DDD.
-2. **Um método de criação**: o agente analisa o repositório, infere o modelo de negócio, escreve rascunhos com
+2. **Uma skill de setup** (`/brain-creator:criar-cerebro`) que define onde o cérebro fica (novo repositório no
+   GitHub, cérebro existente ou diretório local) e inicia a criação.
+3. **Um método de criação**: o agente analisa o repositório, infere o modelo de negócio, escreve rascunhos com
    evidências e valida com o usuário por meio de **poucas perguntas objetivas**.
-3. **Um servidor MCP** para que qualquer agente consulte o cérebro e o mantenha vivo (feedback → alteração).
+4. **Um servidor MCP** para que qualquer agente consulte o cérebro e o mantenha vivo (feedback → alteração).
 
 ## Como funciona
 
@@ -19,8 +21,8 @@ O brain-creator não vem com conteúdo. Ele fornece:
 │    Agente    │ ─────────────────▶ │         brain-creator          │
 │ (Claude etc.)│ ◀───────────────── │                               │
 └──────┬───────┘   evidências e     │  scanner ──▶ repositório      │
-       │           documentos       │  store   ──▶ brain/*.md       │
-       │ perguntas                  │  perguntas ▶ brain/.brain/    │
+       │           documentos       │  store   ──▶ cerebro/*.md     │
+       │ perguntas                  │  perguntas ▶ cerebro/.brain/  │
        ▼                            └───────────────────────────────┘
    👤 Usuário
 ```
@@ -38,7 +40,7 @@ Isso mantém o projeto simples, sem chave de API, e funcionando com qualquer cli
 ## Estrutura do cérebro
 
 ```
-brain/
+cerebro/
   README.md                        # índice gerado automaticamente
   contextos/
     <contexto>/
@@ -83,42 +85,74 @@ A nota fiscal já foi emitida; a reversão acontece por devolução.
 `Order.cancel()`
 ```
 
-## Uso
+## Instalação
 
-Requer Node.js 20+.
+O brain-creator é um **plugin do Claude Code**: traz a skill de setup e o servidor MCP juntos.
 
-```bash
-npm install
-npm run build
+```text
+/plugin marketplace add agaragon/brain-creator
+/plugin install brain-creator@brain-creator
 ```
 
-### Claude Code
+No Claude Code 2.1.275 ou mais recente, também funciona em um passo:
+`/plugin install brain-creator --marketplace agaragon/brain-creator`.
 
-Na raiz do projeto que vai ganhar um cérebro:
+Requer Node.js 20+ e, para a opção GitHub, o [`gh`](https://cli.github.com) autenticado.
 
-```bash
-claude mcp add brain -- node /caminho/para/brain-creator/dist/index.js --repo .
+## Uso: a skill `criar-cerebro`
+
+Na raiz do projeto, chame:
+
+```text
+/brain-creator:criar-cerebro            # ou com um foco: /brain-creator:criar-cerebro faturamento
 ```
 
-Depois, peça ao agente: _"use o prompt criar_cerebro do servidor brain"_ (ou `/mcp__brain__criar_cerebro`).
+A skill primeiro **só verifica** a situação do projeto. Se não houver cérebro configurado, ela pergunta onde ele
+deve ficar:
 
-### Claude Desktop e outros clientes
+| Opção | O que acontece |
+|-------|----------------|
+| **Novo repositório no GitHub** | Pede autorização com dono, nome e visibilidade (privado por padrão), cria o repositório, clona em `cerebro/` (ignorado pelo Git do projeto) e envia a estrutura inicial. |
+| **Conectar a um cérebro existente** | Clona um repositório do GitHub em `cerebro/` ou aponta para um diretório local, e confere se é um cérebro. |
+| **Localmente, neste repositório** | Cria `cerebro/` dentro do projeto, versionado junto com o código. |
+| **Nenhuma** | Encerra sem criar nada. |
+
+Depois do setup, a skill segue o [método de criação](skills/criar-cerebro/metodo.md): analisa o código, propõe
+os contextos delimitados, escreve rascunhos com evidências e faz poucas perguntas para validá-los.
+
+O setup grava `.cerebro.json` na raiz do projeto:
+
+```json
+{ "versao": 1, "modo": "github", "caminho": "cerebro", "remoto": "dono/projeto-cerebro" }
+```
+
+**Versione esse arquivo.** Quando outra pessoa da equipe rodar a skill, ela verá que o projeto já tem um cérebro
+e só oferecerá cloná-lo.
+
+O servidor MCP lê `.cerebro.json` a cada chamada, então funciona logo depois do setup, sem reiniciar a sessão.
+
+### Sem o plugin (outros clientes MCP)
+
+```bash
+npm install && npm run bundle
+node dist/brain-creator.mjs configurar --modo local --repo /caminho/do/projeto
+node dist/brain-creator.mjs init --projeto "Meu projeto" --repo /caminho/do/projeto
+```
 
 ```json
 {
   "mcpServers": {
-    "brain": {
-      "command": "node",
-      "args": ["/caminho/para/brain-creator/dist/index.js", "--repo", "/caminho/do/projeto"]
-    }
+    "brain": { "command": "node", "args": ["/caminho/brain-creator/dist/brain-creator.mjs", "--repo", "/caminho/do/projeto"] }
   }
 }
 ```
 
-| Opção     | Variável     | Padrão                 |
-|-----------|--------------|------------------------|
-| `--repo`  | `BRAIN_REPO` | diretório atual        |
-| `--brain` | `BRAIN_DIR`  | `<repo>/brain`         |
+| Opção     | Variável     | Padrão                          |
+|-----------|--------------|---------------------------------|
+| `--repo`  | `BRAIN_REPO` | diretório atual                 |
+| `--brain` | `BRAIN_DIR`  | o que diz `.cerebro.json`       |
+
+Comandos da CLI (respondem em JSON): `status`, `configurar`, `init` e `serve` (padrão). Veja `--help`.
 
 ## O que o servidor oferece
 
@@ -126,7 +160,7 @@ Depois, peça ao agente: _"use o prompt criar_cerebro do servidor brain"_ (ou `/
 
 | Prompt             | Para quê |
 |--------------------|----------|
-| `criar_cerebro`    | Método completo: retomar → reconhecer → mapear contextos → rascunhar → perguntar → validar. Aceita `foco`. |
+| `criar_cerebro`    | O mesmo método da skill, para clientes sem skills. Aceita `foco`. |
 | `aplicar_feedback` | Incorpora uma correção, propondo as mudanças antes de salvar. |
 
 **Ferramentas**
@@ -146,24 +180,37 @@ Depois, peça ao agente: _"use o prompt criar_cerebro do servidor brain"_ (ou `/
 npm test          # vitest (inclui teste ponta a ponta com cliente MCP em memória)
 npm run typecheck
 npm run dev       # roda direto do TypeScript
+npm run bundle    # gera dist/brain-creator.mjs
+claude --plugin-dir .   # testa o plugin localmente
 ```
+
+`dist/brain-creator.mjs` é versionado de propósito: a instalação de plugins não roda build, então o plugin usa
+esse arquivo único. **Rode `npm run bundle` e faça commit dele sempre que mudar o código em `src/`.**
 
 Organização do código:
 
 ```
+.claude-plugin/    # manifesto do plugin (com o servidor MCP) e do marketplace
+skills/
+  criar-cerebro/
+    SKILL.md       # setup: GitHub / conectar / local / nenhuma
+    metodo.md      # método de criação (lido pela skill e pelo prompt MCP)
 src/
+  cli.ts           # comandos status, configurar, init
   core/            # sem dependência de MCP
+    config.ts      # .cerebro.json: onde está o cérebro
+    status.ts      # situação do cérebro (usada pela skill e pelo status_cerebro)
     brain/         # modelo de documentos, persistência, validação
     scanner/       # varredura heurística do repositório
     questions/     # perguntas ao usuário
     repo.ts        # leitura e busca segura no repositório
   mcp/             # adaptação para o protocolo (ferramentas, prompts, recursos)
-  index.ts         # CLI / transporte stdio
+  index.ts         # entrada: servidor stdio ou comandos da CLI
 ```
 
 ## Próximos passos possíveis
 
-- **Fluxo de mudança por PR**: `propor_alteracao` criando branch e PR em vez de escrever direto, para revisão humana.
+- **Fluxo de mudança por PR**: no modo GitHub, alterações do cérebro em branch e PR, para revisão humana.
 - **Detecção de deriva**: comparar evidências com o histórico do Git e apontar documentos possivelmente desatualizados.
 - **Scanner mais profundo**: parsers por linguagem (tree-sitter) para extrair estados, enums e validações com mais precisão.
 - **Busca semântica** no cérebro, para bases grandes.

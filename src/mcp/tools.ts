@@ -1,4 +1,3 @@
-import path from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { BrainStore } from "../core/brain/store.js";
@@ -11,6 +10,8 @@ import {
   slugSchema,
   templateBody,
 } from "../core/brain/model.js";
+import { resolveBrain } from "../core/config.js";
+import { inspect, type Situacao } from "../core/status.js";
 import { scanRepository } from "../core/scanner/scan.js";
 import { readRepoFile, searchRepo } from "../core/repo.js";
 import { MAX_OPEN_QUESTIONS, MAX_PER_ROUND, QuestionStore, questionInputSchema } from "../core/questions/store.js";
@@ -18,8 +19,12 @@ import { MAX_OPEN_QUESTIONS, MAX_PER_ROUND, QuestionStore, questionInputSchema }
 export interface BrainConfig {
   /** Raiz do repositório analisado. */
   repoRoot: string;
-  /** Diretório onde o cérebro é escrito. */
-  brainRoot: string;
+  /**
+   * Diretório do cérebro, forçado por argumento/variável de ambiente.
+   * Sem ele, o local é lido de .cerebro.json a cada chamada, para que a
+   * skill de setup funcione sem reiniciar o servidor.
+   */
+  brainOverride?: string;
 }
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -42,9 +47,22 @@ const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
 
 export function registerTools(server: McpServer, cfg: BrainConfig): void {
-  const brain = new BrainStore(cfg.brainRoot);
-  const questions = new QuestionStore(cfg.brainRoot);
-  const ignorePaths = [cfg.brainRoot];
+  /** Resolve o cérebro configurado no momento da chamada. */
+  async function ctx() {
+    const res = await resolveBrain(cfg.repoRoot, cfg.brainOverride);
+    if (!res.configurado) {
+      throw new Error(`Cérebro não configurado neste projeto. ${res.motivo} Execute a skill de setup (/brain-creator:criar-cerebro).`);
+    }
+    return {
+      brainRoot: res.brainRoot,
+      brain: new BrainStore(res.brainRoot),
+      questions: new QuestionStore(res.brainRoot),
+    };
+  }
+  async function ignorePaths(): Promise<string[]> {
+    const res = await resolveBrain(cfg.repoRoot, cfg.brainOverride);
+    return res.configurado ? [res.brainRoot] : [];
+  }
 
   // ---------------------------------------------------------------- estado
   server.registerTool(
@@ -58,42 +76,38 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
       annotations: READ_ONLY,
     },
     guard(async () => {
-      const existe = await brain.exists();
-      if (!existe) {
-        return ok({
-          existe,
-          repositorio: cfg.repoRoot,
-          cerebro: cfg.brainRoot,
-          proximo_passo: "Chame inicializar_cerebro e depois analisar_repositorio.",
-        });
+      const status = await inspect(cfg.repoRoot, cfg.brainOverride);
+      const proximo: Record<Situacao, string> = {
+        nao_configurado: "Execute a skill de setup (/brain-creator:criar-cerebro) para escolher onde o cérebro ficará.",
+        ausente: "Execute a skill de setup para clonar ou criar o cérebro.",
+        nao_inicializado: "Chame inicializar_cerebro.",
+        vazio: "Siga o método de criação (prompt criar_cerebro): analise o repositório e proponha os contextos.",
+        em_construcao:
+          status.perguntas_abertas
+            ? "Há perguntas abertas: apresente-as ao usuário e registre as respostas."
+            : status.rascunhos
+              ? `Há ${status.rascunhos} documentos em rascunho: valide-os com o usuário.`
+              : "Cérebro consolidado. Rode validar_cerebro periodicamente.",
+      };
+      if (status.situacao !== "em_construcao" && status.situacao !== "vazio") {
+        return ok({ ...status, proximo_passo: proximo[status.situacao] });
       }
+      const { brain, questions } = await ctx();
       const { docs } = await brain.loadAll();
       const porTipo: Record<string, Record<string, number>> = {};
       for (const d of docs) {
         const t = (porTipo[d.meta.tipo] ??= {});
         t[d.meta.status] = (t[d.meta.status] ?? 0) + 1;
       }
-      const abertas = await questions.open();
       const issues = await validateBrain(brain, cfg.repoRoot);
-      const rascunhos = docs.filter((d) => d.meta.status === "rascunho").length;
       return ok({
-        existe,
+        ...status,
         projeto: (await brain.readConfig()).projeto,
-        repositorio: cfg.repoRoot,
-        cerebro: cfg.brainRoot,
-        documentos: docs.length,
         por_tipo: porTipo,
-        perguntas_abertas: abertas.map((q) => ({ id: q.id, pergunta: q.pergunta })),
+        perguntas_abertas: (await questions.open()).map((q) => ({ id: q.id, pergunta: q.pergunta })),
         erros: issues.filter((i) => i.nivel === "erro").length,
         avisos: issues.filter((i) => i.nivel === "aviso").length,
-        proximo_passo:
-          docs.length === 0
-            ? "Analise o repositório e proponha os contextos delimitados."
-            : abertas.length > 0
-              ? "Há perguntas abertas: apresente-as ao usuário e registre as respostas."
-              : rascunhos > 0
-                ? `Há ${rascunhos} documentos em rascunho: valide-os com o usuário.`
-                : "Cérebro consolidado. Rode validar_cerebro periodicamente.",
+        proximo_passo: proximo[status.situacao],
       });
     }),
   );
@@ -110,8 +124,9 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
       annotations: { ...WRITE, idempotentHint: true },
     },
     guard(async ({ projeto, descricao }) => {
+      const { brain, brainRoot } = await ctx();
       const criados = await brain.init(projeto, descricao);
-      return ok({ cerebro: cfg.brainRoot, criados });
+      return ok({ cerebro: brainRoot, criados });
     }),
   );
 
@@ -137,7 +152,7 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
         await scanRepository(cfg.repoRoot, caminho, {
           maxDepthTree: profundidade_arvore,
           maxPerCategory: max_por_categoria,
-          ignorePaths,
+          ignorePaths: await ignorePaths(),
         }),
       ),
     ),
@@ -175,7 +190,7 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
       annotations: READ_ONLY,
     },
     guard(async ({ padrao, extensoes, limite }) =>
-      ok(await searchRepo(cfg.repoRoot, padrao, { extensoes, limite, ignorePaths })),
+      ok(await searchRepo(cfg.repoRoot, padrao, { extensoes, limite, ignorePaths: await ignorePaths() })),
     ),
   );
 
@@ -213,6 +228,7 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
       annotations: { ...WRITE, idempotentHint: true },
     },
     guard(async (args) => {
+      const { brain } = await ctx();
       const doc = await brain.save(args);
       const issues = (await validateBrain(brain, cfg.repoRoot)).filter((i) => i.documento === doc.path);
       return ok({ salvo: doc.path, id: doc.meta.id, status: doc.meta.status, pendencias: issues });
@@ -230,6 +246,7 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
       annotations: { ...WRITE, idempotentHint: true },
     },
     guard(async ({ id }) => {
+      const { brain } = await ctx();
       const doc = await brain.setStatus(id, "confirmado", "usuario");
       return ok({ id, status: doc.meta.status, caminho: doc.path });
     }),
@@ -244,6 +261,7 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
       annotations: { ...WRITE, idempotentHint: true },
     },
     guard(async ({ id }) => {
+      const { brain } = await ctx();
       const doc = await brain.setStatus(id, "obsoleto");
       return ok({ id, status: doc.meta.status, caminho: doc.path });
     }),
@@ -263,7 +281,7 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
     },
     guard(async (filter) =>
       ok(
-        (await brain.list(filter)).map((d) => ({
+        (await (await ctx()).brain.list(filter)).map((d) => ({
           id: d.meta.id,
           tipo: d.meta.tipo,
           titulo: d.meta.titulo,
@@ -284,6 +302,7 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
       annotations: READ_ONLY,
     },
     guard(async ({ id }) => {
+      const { brain } = await ctx();
       const d = await brain.get(id);
       if (!d) throw new Error(`Documento não encontrado: ${id}`);
       return ok({ ...d.meta, caminho: d.path, corpo: d.body });
@@ -306,7 +325,7 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
     },
     guard(async ({ consulta, tipo, contexto, limite }) =>
       ok(
-        (await brain.search(consulta, { tipo, contexto }, limite)).map((r) => ({
+        (await (await ctx()).brain.search(consulta, { tipo, contexto }, limite)).map((r) => ({
           id: r.doc.meta.id,
           tipo: r.doc.meta.tipo,
           titulo: r.doc.meta.titulo,
@@ -328,7 +347,7 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
       annotations: READ_ONLY,
     },
     guard(async () => {
-      const issues = await validateBrain(brain, cfg.repoRoot);
+      const issues = await validateBrain((await ctx()).brain, cfg.repoRoot);
       return ok({
         erros: issues.filter((i) => i.nivel === "erro"),
         avisos: issues.filter((i) => i.nivel === "aviso"),
@@ -349,7 +368,7 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
       inputSchema: { perguntas: z.array(questionInputSchema).min(1).max(MAX_PER_ROUND) },
       annotations: WRITE,
     },
-    guard(async ({ perguntas }) => ok(await questions.add(perguntas))),
+    guard(async ({ perguntas }) => ok(await (await ctx()).questions.add(perguntas))),
   );
 
   server.registerTool(
@@ -361,6 +380,7 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
       annotations: READ_ONLY,
     },
     guard(async ({ status }) => {
+      const { questions } = await ctx();
       const all = status === "aberta" ? await questions.open() : await questions.all();
       return ok(status === "todas" || status === "aberta" ? all : all.filter((q) => q.status === status));
     }),
@@ -376,7 +396,7 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
       inputSchema: { id: z.string(), resposta: z.string().min(1) },
       annotations: WRITE,
     },
-    guard(async ({ id, resposta }) => ok(await questions.answer(id, resposta))),
+    guard(async ({ id, resposta }) => ok(await (await ctx()).questions.answer(id, resposta))),
   );
 
   server.registerTool(
@@ -387,10 +407,7 @@ export function registerTools(server: McpServer, cfg: BrainConfig): void {
       inputSchema: { id: z.string(), motivo: z.string().optional() },
       annotations: WRITE,
     },
-    guard(async ({ id, motivo }) => ok(await questions.discard(id, motivo))),
+    guard(async ({ id, motivo }) => ok(await (await ctx()).questions.discard(id, motivo))),
   );
 }
 
-export function defaultBrainRoot(repoRoot: string): string {
-  return path.join(repoRoot, "brain");
-}
