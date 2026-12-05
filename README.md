@@ -62,6 +62,23 @@ After setup, the skill follows the [creation method](packages/brain-creator/skil
 the code, proposes the bounded contexts, writes drafts with evidence and asks a few questions (at most 5 per round)
 to validate them.
 
+## How updates reach the brain
+
+| Moment | How changes are delivered |
+|--------|---------------------------|
+| **Creation** | The only exception: commits go **straight to the default branch** (`main`/`master`). In GitHub mode the skill pushes at checkpoints (after the context map is validated and at the end), covered by the authorization given at setup. In local mode it commits only the brain directory and asks before pushing. |
+| **Maintenance** | **Never** straight to `main`/`master`. Every change goes through a **pull request**, opened by `submit_changes`. **Anyone may approve**: approving the pull request is how a person validates the content. |
+
+`submit_changes` (in the `brain` plugin) validates the brain, commits only the brain's files and, when the
+current branch is the default one, creates a `brain/<summary>` branch, pushes it, opens the pull request with `gh`
+and switches back. On any other branch it commits there, so brain changes can ride along with a code pull request.
+It refuses to commit to the default branch or to submit a brain with validation errors. Pull request titles follow
+`<type>(<context>): <summary>`, e.g. `rule(orders): invoiced orders can only be undone by a return`.
+
+At the end of creation in GitHub mode, the skill offers to protect the default branch on GitHub (pull requests
+required, zero required approvals, applied to admins too), so the rule also holds outside the tools. Every brain
+also carries the policy in its `AGENTS.md`, for agents and people working without the tools.
+
 ## Maintain: `/brain:maintain [request]`
 
 Follows the [maintenance method](packages/brain/skills/maintain/maintenance.md):
@@ -70,7 +87,8 @@ Follows the [maintenance method](packages/brain/skills/maintain/maintenance.md):
 - **draft review**: presents a few documents at a time and confirms them with the user;
 - **drift**: `check_drift` points out documents whose evidence disappeared from the code or changed (per Git)
   after their last update;
-- **queries**: answers business questions from the brain, citing the documents.
+- **queries**: answers business questions from the brain, citing the documents;
+- **delivery**: validates and calls `submit_changes`, then shares the pull request link.
 
 If the project is not linked to a brain yet, the skill offers to **connect** to an existing one. It does not create
 brains.
@@ -138,7 +156,7 @@ language the team uses.
 ## MCP tools
 
 **brain**: `brain_status`, `connect_brain`, `init_brain`, `list_documents`, `get_document`, `search_brain`,
-`get_template`, `save_document`, `confirm_document`, `mark_obsolete`, `validate_brain`, `check_drift`; prompt
+`get_template`, `save_document`, `confirm_document`, `mark_obsolete`, `submit_changes`, `validate_brain`, `check_drift`; prompt
 `maintain_brain`; resources `brain://index`, `brain://conventions` and `brain://document/{id}`.
 
 **brain-creator**: `analyze_repository`, `read_repository_file`, `search_repository`, `add_questions`,
@@ -189,7 +207,6 @@ test/                      # tests per package + architecture
 
 ## Possible next steps
 
-- Brain changes through pull requests (GitHub mode), for human review.
 - A CI workflow for the brain repository running `brain validate`, generated during setup.
 - A language-aware scanner (tree-sitter) to extract states, enums and validations more precisely.
 - Semantic search over the brain and a developer site generated from the same Markdown.

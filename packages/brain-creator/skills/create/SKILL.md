@@ -64,7 +64,9 @@ If they decline again, stop as with **None**.
    name = `<project>-brain`; visibility **private**.
 3. **Ask for explicit authorization**, showing exactly what will happen, for example:
    "May I create the private repository `owner/project-brain` on GitHub, clone it into `brain/` (ignored by this
-   project's Git) and push the initial structure?" Accept changes to name, owner and visibility.
+   project's Git) and push the brain to its default branch while we create it?" Accept changes to name, owner and
+   visibility. This authorization covers the direct pushes made during creation (see the method's "Delivering the
+   creation" section).
 4. Once authorized:
    ```bash
    gh repo create <owner>/<name> --private --description "Brain of the <project> project"
@@ -95,7 +97,8 @@ Confirm the path (default `brain/`) and ask for permission to create the directo
 (mode `local`) and `init_brain` (project).
 
 After any option, say that `.brain.json` was created at the project root and that it is worth committing: it is
-how other team members connect to the same brain. Do not commit to the project repository: the user decides when.
+how other team members connect to the same brain. Do not commit `.brain.json` or any other project file yourself:
+the user decides when. Brain content is delivered as described in the method ("Delivering the creation").
 
 ## 4. Build the brain
 
@@ -109,4 +112,5 @@ End with a short summary:
 - where the brain is (path and, if any, the GitHub repository);
 - what was created or changed in this session;
 - pending items: open questions, drafts, and commits or pushes the user preferred not to do;
-- that from now on maintenance is done with `/brain:maintain`, and this plugin can even be uninstalled.
+- that from now on maintenance is done with `/brain:maintain`, through pull requests that anyone can approve,
+  and that this plugin can even be uninstalled.

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { LINK_FILE, resolveBrain, writeProjectLink } from "../config.js";
 import { detectDrift } from "../drift.js";
+import { submitChanges } from "../git.js";
 import { DOC_TYPES, ORIGINS, SECTIONS, STATUSES, slugSchema, templateBody } from "../format/model.js";
 import { inspect, type BrainState } from "../status.js";
 import { BrainStore } from "../store.js";
@@ -260,6 +261,34 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
     guard(async ({ id }) => {
       const doc = await (await ctx()).brain.setStatus(id, "obsolete");
       return ok({ id, status: doc.meta.status, path: doc.path });
+    }),
+  );
+
+  server.registerTool(
+    "submit_changes",
+    {
+      title: "Submit changes as a pull request",
+      description:
+        "Maintenance changes reach the brain only through pull requests: never push to main/master. This commits the " +
+        "brain's pending changes to a branch (a new 'brain/<title>' branch when on the default branch; the current " +
+        "branch otherwise), pushes it and opens a pull request against the default branch. Anyone may approve it. " +
+        "Call it once the user approved the changes, grouping related changes in one pull request.",
+      inputSchema: {
+        title: z.string().min(5).describe("Short summary, e.g. 'rule(orders): invoiced orders can only be undone by a return'"),
+        body: z
+          .string()
+          .min(10)
+          .describe("What changed and why: source (feedback, drift, review), documents affected, evidence"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    guard(async ({ title, body }) => {
+      const { brain, brainRoot, codeRoot } = await ctx();
+      const errors = (await validateBrain(brain, codeRoot)).filter((i) => i.level === "error");
+      if (errors.length) {
+        throw new Error(`Fix the validation errors before submitting: ${errors.map((e) => `${e.document}: ${e.message}`).join("; ")}`);
+      }
+      return ok(await submitChanges(brainRoot, { title, body }));
     }),
   );
 

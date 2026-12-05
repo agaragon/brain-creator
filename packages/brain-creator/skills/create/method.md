@@ -63,9 +63,31 @@ For each answer: answer_question, update the affected documents (origin "user" w
 answer) and confirm_document when the user validated the document. If the user wants to stop, stop: drafts are a
 valid result.
 
+## Delivering the creation
+Creation is the only moment the brain may be pushed directly to its default branch (`main`/`master`), without
+pull requests. After creation, every change goes through a pull request (`/brain:maintain`, `submit_changes`).
+- github mode (the brain is its own repository): commit and push straight to the default branch at checkpoints,
+  telling the user when you do: after the context map is validated (Phase 2) and at the end. The authorization
+  given during setup covers these pushes.
+- local mode (the brain lives inside the code repository): the push would include the user's code repository, so
+  commit only the brain directory and ask before pushing.
+- Commit messages: `brain: <what was created>`, e.g. `brain: context map` or `brain: orders rules and glossary`.
+
 ## Phase 5: wrap-up
 Run validate_brain and fix the errors. When there are no open questions left, the brain's `.creation/` directory
-(state of this creation) can be deleted; offer that to the user. If the brain is its own Git repository
-(brain_is_git_repo in brain_status), ask whether you may commit and, in github mode, push. End with a short summary:
-contexts, number of confirmed and draft documents, pending questions and what would be worth deepening.
-Remind the user that, from now on, corrections and reviews are done with /brain:maintain.
+(state of this creation) can be deleted; offer that to the user. Deliver the last changes as described above.
+
+In github mode, offer to protect the default branch so the pull-request rule is enforced by GitHub (anyone may
+approve, so no minimum number of approvals):
+```bash
+gh api -X PUT repos/<owner>/<name>/branches/<default-branch>/protection --input - <<'JSON'
+{"required_status_checks": null, "enforce_admins": true, "restrictions": null,
+ "required_pull_request_reviews": {"required_approving_review_count": 0}}
+JSON
+```
+If GitHub refuses (some plans do not support branch protection on private repositories), say so and move on: the
+`brain` tools enforce the rule anyway.
+
+End with a short summary: contexts, number of confirmed and draft documents, pending questions and what would be
+worth deepening. Remind the user that, from now on, corrections and reviews are done with /brain:maintain and
+reach the brain through pull requests that anyone can approve.

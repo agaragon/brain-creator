@@ -77,6 +77,17 @@ The format is described in [CONVENTIONS.md](CONVENTIONS.md).
 - Keep \`evidence\` and \`related\` accurate and update \`updated_at\`.
 - If the \`brain\` MCP tools are available, use them (\`save_document\`, \`validate_brain\`...): they enforce these
   rules, regenerate the index and validate. Without them, edit the files following CONVENTIONS.md.
+
+## How updates reach the brain
+- Never push to the default branch (\`main\`/\`master\`). Every change goes through a pull request.
+- Group related changes in one pull request. Title: \`<type>(<context>): <summary>\`, e.g.
+  \`rule(orders): invoiced orders can only be undone by a return\`. Description: what changed, why
+  (feedback, drift or review) and the evidence.
+- Anyone may review and approve. Approving the pull request is how a person validates the content, so documents
+  may be marked \`confirmed\` in it.
+- With the \`brain\` MCP tools, \`submit_changes\` does all of this. Without them:
+  \`git switch -c brain/<summary>\`, commit, \`git push -u origin HEAD\` and open the pull request.
+- The only exception is the initial creation of the brain, which may be pushed directly.
 `;
 
 export const CLAUDE_MD = "@AGENTS.md\n";

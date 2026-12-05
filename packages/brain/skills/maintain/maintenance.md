@@ -39,6 +39,18 @@ Then identify what the user wants and follow the matching activity. If it is not
 Check the brain before the code. Cite the documents used, say when the answer relies on drafts and, if the brain
 does not cover the question, say so and offer to record what is found.
 
+## How changes are delivered
+Maintenance changes never go straight to the default branch (`main`/`master`): they go through a pull request,
+and anyone may approve it.
+1. Save the approved changes with the tools (`save_document`, `confirm_document`, `mark_obsolete`).
+2. Run `validate_brain` and fix the errors.
+3. Call `submit_changes` with a title `<type>(<context>): <summary>` and a description of what changed, why
+   (feedback, drift or review) and the evidence. Group related changes in one pull request; unrelated changes go
+   in separate pull requests (submit after each group).
+4. Share the pull request link with the user.
+
+Never push the default branch yourself, not even when asked to "just push": explain the policy and open the pull
+request instead.
+
 ## Wrap-up
-Run `validate_brain` and fix the errors. If the brain is its own Git repository (`brain_is_git_repo`), ask whether
-you may commit and push the changes. End with a summary of what changed.
+End with a summary of what changed and the pull request links.

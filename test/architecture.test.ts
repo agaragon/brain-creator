@@ -86,6 +86,14 @@ describe("plugins and skills", () => {
     expect(text).toContain("This skill does not create brains");
     expect(text).not.toMatch(/gh repo create|init_brain/);
   });
+
+  it("maintenance delivers through pull requests; only creation pushes to the default branch", async () => {
+    const maintenance = await fs.readFile(path.join(ROOT, "packages/brain/skills/maintain/maintenance.md"), "utf8");
+    expect(maintenance).toContain("submit_changes");
+    expect(maintenance).toMatch(/Never push the default branch/);
+    const method = await fs.readFile(path.join(ROOT, "packages/brain-creator/skills/create/method.md"), "utf8");
+    expect(method).toMatch(/only moment the brain may be pushed directly/);
+  });
 });
 
 describe("language", () => {

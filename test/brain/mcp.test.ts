@@ -11,7 +11,8 @@ describe("brain MCP server", () => {
     const tools = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(tools).toEqual([
       "brain_status", "check_drift", "confirm_document", "connect_brain", "get_document", "get_template",
-      "init_brain", "list_documents", "mark_obsolete", "save_document", "search_brain", "validate_brain",
+      "init_brain", "list_documents", "mark_obsolete", "save_document", "search_brain",
+      "submit_changes", "validate_brain",
     ]);
     expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual(["maintain_brain"]);
     const p = await client.getPrompt({ name: "maintain_brain", arguments: { request: "window changed" } });
