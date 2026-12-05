@@ -1,14 +1,17 @@
 {
   "name": "brain-creator",
-  "owner": {
-    "name": "agaragon"
-  },
-  "description": "Plugin brain-creator: setup e servidor MCP para o cérebro do projeto.",
+  "owner": { "name": "agaragon" },
+  "description": "Cérebro de projeto: fonte da verdade sobre domínio e regras de negócio. 'cerebro' consulta e mantém; 'brain-creator' cria a partir do código.",
   "plugins": [
     {
+      "name": "cerebro",
+      "source": "./packages/cerebro",
+      "description": "Consulta e manutenção do cérebro (servidor MCP + skill manter-cerebro). Independe de como o cérebro foi criado."
+    },
+    {
       "name": "brain-creator",
-      "source": "./",
-      "description": "Skill de setup e servidor MCP para o cérebro do projeto."
+      "source": "./packages/brain-creator",
+      "description": "Setup e criação do cérebro a partir do código (servidor MCP + skill criar-cerebro). Requer o plugin cerebro."
     }
   ]
 }

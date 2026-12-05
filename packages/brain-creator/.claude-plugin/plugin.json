@@ -1,0 +1,14 @@
+{
+  "name": "brain-creator",
+  "version": "0.3.0",
+  "description": "Cria o 'cérebro' do projeto a partir do código: skill de setup (GitHub, conectar ou local) e servidor MCP de análise do repositório e perguntas ao usuário. Requer o plugin cerebro, que mantém o cérebro depois de criado.",
+  "author": { "name": "agaragon" },
+  "license": "MIT",
+  "keywords": ["ddd", "domain", "knowledge-base", "mcp", "onboarding"],
+  "mcpServers": {
+    "brain-creator": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/brain-creator.mjs"]
+    }
+  }
+}

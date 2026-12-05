@@ -1,33 +1,23 @@
 {
-  "name": "brain-creator",
-  "version": "0.2.0",
-  "description": "Servidor MCP para criar e consultar o 'cérebro' de um projeto: a fonte da verdade sobre o domínio e as regras de negócio.",
+  "name": "brain-creator-monorepo",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Cérebro de projeto: pacote cerebro (formato e manutenção) e brain-creator (criação a partir do código).",
   "type": "module",
-  "bin": {
-    "brain-creator": "dist/brain-creator.mjs"
-  },
-  "main": "dist/brain-creator.mjs",
-  "files": [
-    "dist/brain-creator.mjs",
-    "skills"
+  "workspaces": [
+    "packages/cerebro",
+    "packages/brain-creator"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "bundle": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=esm --minify --legal-comments=eof --outfile=dist/brain-creator.mjs --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\"",
-    "dev": "tsx src/index.ts",
-    "start": "node dist/brain-creator.mjs",
+    "bundle": "npm run bundle --workspaces",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check": "npm run typecheck && npm test"
   },
   "engines": {
     "node": ">=20"
   },
   "license": "MIT",
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "yaml": "^2.9.1",
-    "zod": "^4.6.7"
-  },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",

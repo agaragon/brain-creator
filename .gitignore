@@ -1,4 +1,9 @@
 /node_modules/
+node_modules/
+!packages/brain-creator/test-fixtures/**/node_modules/
 dist/*
-!dist/brain-creator.mjs
+!packages/*/dist/
+packages/*/dist/*
+!packages/cerebro/dist/cerebro.mjs
+!packages/brain-creator/dist/brain-creator.mjs
 *.log
