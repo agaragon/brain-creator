@@ -25,6 +25,68 @@ export type Origin = (typeof ORIGINS)[number];
 export const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const slugSchema = z.string().regex(SLUG_RE, "use kebab-case: lowercase letters, digits and hyphens");
 
+/**
+ * Typed relations between documents, forming the brain's knowledge graph.
+ * `from`/`to` say which document types each relation is meant for; other
+ * combinations are allowed but reported as warnings. Every relation is
+ * navigable in both directions (`inverse` names the reverse direction).
+ */
+export const RELATIONS = {
+  applies_to: {
+    inverse: "constrained_by",
+    from: ["rule"],
+    to: ["aggregate", "term", "use-case", "event"],
+    hint: "What the rule constrains.",
+  },
+  uses: {
+    inverse: "used_by",
+    from: ["use-case"],
+    to: ["aggregate", "rule", "term"],
+    hint: "What the use case relies on.",
+  },
+  emits: {
+    inverse: "emitted_by",
+    from: ["aggregate", "use-case"],
+    to: ["event"],
+    hint: "Events produced.",
+  },
+  triggered_by: {
+    inverse: "triggers",
+    from: ["use-case"],
+    to: ["event"],
+    hint: "Events that start the use case.",
+  },
+  part_of: {
+    inverse: "has_part",
+    from: ["aggregate", "term"],
+    to: ["aggregate"],
+    hint: "Composition: this belongs to a larger aggregate.",
+  },
+  depends_on: {
+    inverse: "depended_on_by",
+    from: ["context"],
+    to: ["context"],
+    hint: "Context map: this context is downstream of (depends on) the target.",
+  },
+  decided_by: {
+    inverse: "decides",
+    from: ["context", "term", "rule", "aggregate", "event", "use-case"],
+    to: ["decision"],
+    hint: "The decision that explains this document.",
+  },
+  supersedes: {
+    inverse: "superseded_by",
+    from: [...DOC_TYPES],
+    to: [...DOC_TYPES],
+    hint: "Replaces an older (usually obsolete) document.",
+  },
+} as const satisfies Record<string, { inverse: string; from: readonly DocType[]; to: readonly DocType[]; hint: string }>;
+export type RelationName = keyof typeof RELATIONS;
+export const RELATION_NAMES = Object.keys(RELATIONS) as RelationName[];
+export type Relations = Partial<Record<RelationName, string[]>>;
+
+export const relationsSchema = z.partialRecord(z.enum(RELATION_NAMES as [RelationName, ...RelationName[]]), z.array(slugSchema));
+
 export const frontmatterSchema = z.object({
   id: slugSchema,
   type: z.enum(DOC_TYPES),
@@ -36,6 +98,8 @@ export const frontmatterSchema = z.object({
   evidence: z.array(z.string()).default([]),
   /** Ids of other brain documents. */
   related: z.array(slugSchema).default([]),
+  /** Typed links to other documents (see RELATIONS). */
+  relations: relationsSchema.optional(),
   updated_at: z.string().optional(),
 });
 export type Frontmatter = z.infer<typeof frontmatterSchema>;
@@ -107,6 +171,22 @@ export const SECTIONS: Record<DocType, { title: string; hint: string }[]> = {
     { title: "Consequences", hint: "Gains, costs and resulting constraints." },
   ],
 };
+
+/** Relations a document of this type is expected to use. */
+export function relationsFor(type: DocType): RelationName[] {
+  return RELATION_NAMES.filter((r) => (RELATIONS[r].from as readonly DocType[]).includes(type));
+}
+
+/** Removes empty and duplicate entries; undefined when nothing is left. */
+export function cleanRelations(relations: Relations | undefined): Relations | undefined {
+  if (!relations) return undefined;
+  const out: Relations = {};
+  for (const r of RELATION_NAMES) {
+    const ids = [...new Set(relations[r] ?? [])];
+    if (ids.length) out[r] = ids;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 
 export function templateBody(type: DocType): string {
   return SECTIONS[type].map((s) => `## ${s.title}\n\n<!-- ${s.hint} -->\n`).join("\n");

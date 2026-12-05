@@ -1,4 +1,4 @@
-import { CONTEXTUAL_TYPES, DOC_TYPES, ORIGINS, SECTIONS, STATUSES, pathFor } from "./model.js";
+import { CONTEXTUAL_TYPES, DOC_TYPES, ORIGINS, RELATIONS, RELATION_NAMES, SECTIONS, STATUSES, pathFor } from "./model.js";
 import { FORMAT_VERSION, MANIFEST_FILE } from "./manifest.js";
 
 /**
@@ -11,6 +11,12 @@ export function renderConventions(): string {
     const contextual = CONTEXTUAL_TYPES.includes(t);
     const sections = SECTIONS[t].map((s) => `\`${s.title}\``).join(", ");
     return `| \`${t}\` | \`${pathFor({ type: t, id: "<id>", context: contextual ? "<context>" : undefined })}\` | ${sections} |`;
+  }).join("\n");
+
+  const relations = RELATION_NAMES.map((r) => {
+    const { inverse, from, to, hint } = RELATIONS[r];
+    const list = (ts: readonly string[]) => (ts.length === DOC_TYPES.length ? "any" : ts.map((t) => `\`${t}\``).join(", "));
+    return `| \`${r}\` | \`${inverse}\` | ${list(from)} | ${list(to)} | ${hint} |`;
   }).join("\n");
 
   return `# Brain conventions (format ${FORMAT_VERSION})
@@ -39,9 +45,24 @@ status: draft                            # ${STATUSES.join(" | ")}
 origin: inferred                         # ${ORIGINS.join(" | ")}
 evidence:                                # where this shows up in the code (path[:line])
   - src/orders/order.ts:42
-related: [order]                         # ids of other documents
+related: []                              # untyped links (ids), when no relation fits
+relations:                               # typed links (see below)
+  applies_to: [order]
 updated_at: 2026-01-31
 \`\`\`
+
+## Relations (knowledge graph)
+
+Documents link to each other with typed \`relations\`, written on one side only; tools show every relation from
+both sides (an aggregate shows the rules that apply to it as \`constrained_by\`). Context membership
+(\`context\`) is a link too. Prefer a typed relation; use \`related\` only when none describes the link.
+
+| Relation | Seen from the target | From | To | Meaning |
+|---|---|---|---|---|
+${relations}
+
+Other combinations are accepted but reported as warnings. \`depends_on\` between contexts forms the context map
+(drawn in \`README.md\`); cycles in it are reported.
 
 ## Status and origin
 
@@ -65,6 +86,9 @@ This repository/directory is the project's **brain**: the source of truth about 
 The format is described in [CONVENTIONS.md](CONVENTIONS.md).
 
 ## When reading
+- With the \`brain\` MCP tools: \`search_brain\` first (it understands glossary synonyms), then \`explore\` the best
+  hits to follow relations (rules that apply to an aggregate, events it emits, contexts it depends on). Before
+  changing code, \`find_by_code\` lists the business knowledge tied to it.
 - Prefer \`confirmed\` documents; treat \`draft\` ones as hypotheses and say so to the user.
 - Ignore \`obsolete\` documents unless the question is historical.
 
@@ -74,7 +98,9 @@ The format is described in [CONVENTIONS.md](CONVENTIONS.md).
 - New knowledge from a person: \`origin: user\`. Deduced by you: \`origin: inferred\` and \`status: draft\`.
 - Only mark \`confirmed\` what a person explicitly validated.
 - When something no longer applies, mark it \`obsolete\` instead of deleting it.
-- Keep \`evidence\` and \`related\` accurate and update \`updated_at\`.
+- Link documents with typed \`relations\` (a rule \`applies_to\` an aggregate, an aggregate \`emits\` an event, a
+  context \`depends_on\` another); keep \`evidence\`, \`relations\` and \`related\` accurate and update \`updated_at\`.
+- New synonyms go in the term's "Synonyms and terms to avoid" section: search uses them.
 - If the \`brain\` MCP tools are available, use them (\`save_document\`, \`validate_brain\`...): they enforce these
   rules, regenerate the index and validate. Without them, edit the files following CONVENTIONS.md.
 

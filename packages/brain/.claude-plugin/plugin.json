@@ -1,6 +1,6 @@
 {
   "name": "brain",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Query and maintain the project's 'brain', the source of truth about its domain and business rules: MCP server and maintenance skill. Independent of how the brain was created.",
   "author": { "name": "agaragon" },
   "license": "MIT",

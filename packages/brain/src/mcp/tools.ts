@@ -3,7 +3,18 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { LINK_FILE, resolveBrain, writeProjectLink } from "../config.js";
 import { detectDrift } from "../drift.js";
 import { submitChanges } from "../git.js";
-import { DOC_TYPES, ORIGINS, SECTIONS, STATUSES, slugSchema, templateBody } from "../format/model.js";
+import {
+  DOC_TYPES,
+  ORIGINS,
+  RELATIONS,
+  SECTIONS,
+  STATUSES,
+  relationsFor,
+  relationsSchema,
+  slugSchema,
+  templateBody,
+} from "../format/model.js";
+import { BrainGraph } from "../graph.js";
 import { inspect, type BrainState } from "../status.js";
 import { BrainStore } from "../store.js";
 import { validateBrain } from "../validate.js";
@@ -154,14 +165,18 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
     "get_document",
     {
       title: "Get document",
-      description: "Returns the full content of a brain document by id.",
+      description:
+        "Returns the full content of a brain document by id, plus its links: typed relations in both directions " +
+        "(e.g. a rule's 'applies_to' shows on the aggregate as 'constrained_by'), 'related' and context membership.",
       inputSchema: { id: slugSchema },
       annotations: READ_ONLY,
     },
     guard(async ({ id }) => {
-      const d = await (await ctx()).brain.get(id);
+      const { docs } = await (await ctx()).brain.loadAll();
+      const graph = new BrainGraph(docs);
+      const d = graph.byId.get(id);
       if (!d) throw new Error(`Document not found: ${id}`);
-      return ok({ ...d.meta, path: d.path, body: d.body });
+      return ok({ ...d.meta, path: d.path, body: d.body, links: graph.links(id, { includeObsolete: true }) });
     }),
   );
 
@@ -170,27 +185,96 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
     {
       title: "Search the brain",
       description:
-        "Text search (accent- and case-insensitive) over brain documents. Use it before answering business questions.",
+        "Ranked search over brain documents (BM25; accent- and case-insensitive; tolerant to plurals and word " +
+        "endings). Queries are expanded with synonyms from the glossary (term documents). Confirmed documents rank " +
+        "above drafts; obsolete ones are left out unless include_obsolete. Results come grouped by context too. " +
+        "Use it before answering business questions, then explore the best hits for connected documents.",
       inputSchema: {
         query: z.string().min(1),
         type: z.enum(DOC_TYPES).optional(),
         context: z.string().optional(),
+        include_obsolete: z.boolean().default(false),
         limit: z.number().int().min(1).max(50).default(10),
       },
       annotations: READ_ONLY,
     },
-    guard(async ({ query, type, context, limit }) =>
-      ok(
-        (await (await ctx()).brain.search(query, { type, context }, limit)).map((r) => ({
-          id: r.doc.meta.id,
-          type: r.doc.meta.type,
-          title: r.doc.meta.title,
-          status: r.doc.meta.status,
-          score: r.score,
-          excerpt: r.excerpt,
-        })),
-      ),
-    ),
+    guard(async ({ query, type, context, include_obsolete, limit }) => {
+      const { brain } = await ctx();
+      const { docs } = await brain.loadAll();
+      const titles = new Map(docs.filter((d) => d.meta.type === "context").map((d) => [d.meta.id, d.meta.title]));
+      const { hits, expanded_with } = await brain.search(query, { type, context, includeObsolete: include_obsolete, limit });
+      const results = hits.map((h) => {
+        const ctxId = h.doc.meta.type === "context" ? h.doc.meta.id : h.doc.meta.context;
+        return {
+          id: h.doc.meta.id,
+          type: h.doc.meta.type,
+          title: h.doc.meta.title,
+          status: h.doc.meta.status,
+          context: ctxId,
+          breadcrumb: [ctxId ? titles.get(ctxId) ?? ctxId : "Decisions", h.doc.meta.type === "context" ? undefined : h.doc.meta.type, h.doc.meta.title]
+            .filter(Boolean)
+            .join(" > "),
+          score: h.score,
+          matched: h.matched,
+          excerpt: h.excerpt,
+        };
+      });
+      const byContext = new Map<string, string[]>();
+      for (const r of results) {
+        const key = r.context ?? "(no context)";
+        byContext.set(key, [...(byContext.get(key) ?? []), r.id]);
+      }
+      return ok({
+        query,
+        expanded_with,
+        results,
+        by_context: [...byContext].map(([id, ids]) => ({ context: id, title: titles.get(id), ids })),
+      });
+    }),
+  );
+
+  // ----------------------------------------------------------------- graph
+  server.registerTool(
+    "explore",
+    {
+      title: "Explore the knowledge graph",
+      description:
+        "Neighbourhood of a document in the brain's knowledge graph: what it links to and what links to it, up to " +
+        "'depth' steps. Typed relations read from the document's side (applies_to / constrained_by, emits / " +
+        "emitted_by, depends_on / depended_on_by...). Starting from a context gives its members and its place in the " +
+        "context map. Use it to answer questions that span documents (which rules constrain this aggregate? what " +
+        "reacts to this event?).",
+      inputSchema: {
+        id: slugSchema,
+        depth: z.number().int().min(1).max(3).default(1),
+        include_obsolete: z.boolean().default(false),
+      },
+      annotations: READ_ONLY,
+    },
+    guard(async ({ id, depth, include_obsolete }) => {
+      const { docs } = await (await ctx()).brain.loadAll();
+      return ok(new BrainGraph(docs).explore(id, { depth, includeObsolete: include_obsolete }));
+    }),
+  );
+
+  server.registerTool(
+    "find_by_code",
+    {
+      title: "Find documents by code path",
+      description:
+        "Documents whose evidence points at a code file or directory, plus the documents linked to them by typed " +
+        "relations: the business knowledge a change to that code may affect. Use it before changing code, when " +
+        "reviewing a diff, or when feedback mentions a file. Paths are relative to the code repository root.",
+      inputSchema: {
+        path: z.string().min(1).describe("File or directory, e.g. src/orders/order.ts or src/orders"),
+        include_obsolete: z.boolean().default(false),
+      },
+      annotations: READ_ONLY,
+    },
+    guard(async ({ path, include_obsolete }) => {
+      const { docs } = await (await ctx()).brain.loadAll();
+      return ok(new BrainGraph(docs).byCode(path, { includeObsolete: include_obsolete }));
+    }),
   );
 
   server.registerTool(
@@ -201,7 +285,14 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
       inputSchema: { type: z.enum(DOC_TYPES) },
       annotations: READ_ONLY,
     },
-    guard(async ({ type }) => ok({ type, sections: SECTIONS[type], template_body: templateBody(type) })),
+    guard(async ({ type }) =>
+      ok({
+        type,
+        sections: SECTIONS[type],
+        template_body: templateBody(type),
+        relations: Object.fromEntries(relationsFor(type).map((r) => [r, { to: RELATIONS[r].to, hint: RELATIONS[r].hint }])),
+      }),
+    ),
   );
 
   // ----------------------------------------------------------- maintenance
@@ -212,7 +303,8 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
       description:
         "Creates or updates a brain document. Deduced knowledge is saved with status 'draft' and origin 'inferred', with " +
         "evidence (path[:line]). Knowledge stated by a person: origin 'user'. The body follows the sections from " +
-        "get_template; if omitted, the current body (or the template) is kept. Regenerates the index.",
+        "get_template; if omitted, the current body (or the template) is kept. Link documents with typed 'relations' " +
+        "(see get_template for the ones each type uses); 'related' is for links no relation describes. Regenerates the index.",
       inputSchema: {
         type: z.enum(DOC_TYPES),
         id: slugSchema.describe("Unique kebab-case identifier"),
@@ -222,7 +314,10 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
         status: z.enum(STATUSES).default("draft"),
         origin: z.enum(ORIGINS).default("inferred"),
         evidence: z.array(z.string()).default([]),
-        related: z.array(slugSchema).default([]),
+        related: z.array(slugSchema).default([]).describe("Untyped links, when no relation fits"),
+        relations: relationsSchema
+          .optional()
+          .describe("Typed links, e.g. { applies_to: ['order'] } for a rule, { depends_on: ['catalog'] } for a context"),
       },
       annotations: { ...WRITE, idempotentHint: true },
     },
@@ -297,7 +392,8 @@ export function registerTools(server: McpServer, cfg: BrainServerConfig): void {
     {
       title: "Validate brain",
       description:
-        "Checks the manifest, frontmatter, duplicate ids, missing contexts and related documents, empty sections and, " +
+        "Checks the manifest, frontmatter, duplicate ids, missing contexts, broken links and relations (missing targets, " +
+        "unexpected document types, cycles in the context map), empty sections and, " +
         "when the code project is available, evidence that no longer exists.",
       inputSchema: {},
       annotations: READ_ONLY,

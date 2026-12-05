@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { CONTEXTUAL_TYPES, SECTIONS, pathFor } from "./format/model.js";
+import { type BrainDocument, CONTEXTUAL_TYPES, type DocType, RELATIONS, RELATION_NAMES, SECTIONS, pathFor } from "./format/model.js";
 import { MANIFEST_FILE } from "./format/manifest.js";
 import type { BrainStore } from "./store.js";
 
@@ -26,6 +26,7 @@ export async function validateBrain(store: BrainStore, codeRoot?: string): Promi
   for (const li of loadIssues) issues.push({ level: "error", document: li.path, message: li.message });
 
   const ids = new Map<string, string>();
+  const byId = new Map(docs.map((d) => [d.meta.id, d]));
   for (const d of docs) {
     const prev = ids.get(d.meta.id);
     if (prev) issues.push({ level: "error", document: d.path, message: `duplicate id "${d.meta.id}" (also in ${prev})` });
@@ -51,6 +52,7 @@ export async function validateBrain(store: BrainStore, codeRoot?: string): Promi
     for (const r of meta.related) {
       if (!ids.has(r)) issues.push({ level: "error", document: d.path, message: `related document "${r}" does not exist` });
     }
+    issues.push(...checkRelations(d, byId));
     for (const s of SECTIONS[meta.type]) {
       const re = new RegExp(`^##\\s+${escapeRe(s.title)}\\s*\\n([\\s\\S]*?)(?=^##\\s|$(?![\\s\\S]))`, "m");
       const m = re.exec(d.body);
@@ -74,6 +76,59 @@ export async function validateBrain(store: BrainStore, codeRoot?: string): Promi
       }
     }
   }
+  issues.push(...contextCycles(docs));
+  return issues;
+}
+
+function checkRelations(d: BrainDocument, byId: Map<string, BrainDocument>): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const add = (level: ValidationIssue["level"], message: string) => issues.push({ level, document: d.path, message });
+  for (const r of RELATION_NAMES) {
+    const spec = RELATIONS[r];
+    const targets = d.meta.relations?.[r] ?? [];
+    if (targets.length && !(spec.from as readonly DocType[]).includes(d.meta.type)) {
+      add("warning", `relation "${r}" is meant for ${spec.from.join(", ")}, not ${d.meta.type}`);
+    }
+    for (const id of targets) {
+      const target = byId.get(id);
+      if (id === d.meta.id) add("error", `relation "${r}" points to the document itself`);
+      else if (!target) add("error", `${r}: document "${id}" does not exist`);
+      else {
+        if (!(spec.to as readonly DocType[]).includes(target.meta.type)) {
+          add("warning", `${r} → "${id}": expected ${spec.to.join(", ")}, found ${target.meta.type}`);
+        }
+        if (r !== "supersedes" && target.meta.status === "obsolete" && d.meta.status !== "obsolete") {
+          add("warning", `${r} → "${id}": the target is obsolete`);
+        }
+      }
+    }
+  }
+  return issues;
+}
+
+/** Cycles in the context map (A depends on B depends on A) usually mean the boundaries need another look. */
+function contextCycles(docs: BrainDocument[]): ValidationIssue[] {
+  const deps = new Map(docs.filter((d) => d.meta.type === "context").map((d) => [d.meta.id, d.meta.relations?.depends_on ?? []]));
+  const issues: ValidationIssue[] = [];
+  const state = new Map<string, "visiting" | "done">();
+  const reported = new Set<string>();
+  const visit = (id: string, trail: string[]) => {
+    if (state.get(id) === "done") return;
+    if (state.get(id) === "visiting") {
+      const cycle = [...trail.slice(trail.indexOf(id)), id];
+      const key = [...new Set(cycle)].sort().join(",");
+      if (!reported.has(key)) {
+        reported.add(key);
+        const doc = docs.find((d) => d.meta.id === id)!;
+        issues.push({ level: "warning", document: doc.path, message: `context map cycle: ${cycle.join(" → ")}` });
+      }
+      return;
+    }
+    state.set(id, "visiting");
+    for (const up of deps.get(id) ?? []) if (deps.has(up)) visit(up, [...trail, id]);
+    state.set(id, "done");
+  };
+  for (const id of deps.keys()) visit(id, []);
   return issues;
 }
 

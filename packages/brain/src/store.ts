@@ -3,6 +3,7 @@ import path from "node:path";
 import { resolveInside, toPosix } from "./fs-utils.js";
 import { parseMarkdown, stringifyMarkdown } from "./format/markdown.js";
 import { AGENTS_MD, CLAUDE_MD, renderConventions } from "./format/self-description.js";
+import { searchDocuments, type SearchOptions, type SearchResult } from "./search.js";
 import {
   assertSupported,
   FORMAT_VERSION,
@@ -14,6 +15,7 @@ import {
 } from "./format/manifest.js";
 import {
   type BrainDocument,
+  cleanRelations,
   type DocType,
   DOC_TYPES,
   type Frontmatter,
@@ -135,6 +137,9 @@ export class BrainStore {
     const { body: newBody, ...rest } = input;
     const meta = frontmatterSchema.parse({ ...rest, updated_at: new Date().toISOString().slice(0, 10) });
     if (meta.type === "context" || meta.type === "decision") delete meta.context;
+    meta.related = [...new Set(meta.related)];
+    meta.relations = cleanRelations(meta.relations);
+    if (!meta.relations) delete meta.relations;
     const rel = pathFor(meta);
     const existing = await this.get(meta.id);
     if (existing && existing.meta.type !== meta.type) {
@@ -157,21 +162,10 @@ export class BrainStore {
     return this.save({ ...doc.meta, status, origin: origin ?? doc.meta.origin, body: doc.body });
   }
 
-  async search(query: string, filter: DocFilter = {}, limit = 10) {
-    const terms = normalize(query).split(/\s+/).filter(Boolean);
-    const results = [];
-    for (const d of await this.list(filter)) {
-      const title = normalize(d.meta.title);
-      const body = normalize(d.body);
-      let score = 0;
-      for (const t of terms) {
-        if (d.meta.id.includes(t)) score += 3;
-        if (title.includes(t)) score += 3;
-        score += Math.min(occurrences(body, t), 5);
-      }
-      if (score > 0) results.push({ doc: d, score, excerpt: snippet(d.body, terms) });
-    }
-    return results.sort((a, b) => b.score - a.score).slice(0, limit);
+  /** Ranked search (see search.ts); statistics are computed over the whole brain. */
+  async search(query: string, opts: SearchOptions = {}): Promise<SearchResult> {
+    const { docs } = await this.loadAll();
+    return searchDocuments(docs, query, opts);
   }
 
   async readManifest(): Promise<Manifest> {
@@ -206,6 +200,7 @@ function renderIndex(project: string, description: string | undefined, docs: Bra
   const contexts = docs.filter((d) => d.meta.type === "context");
   lines.push("## Bounded contexts", "");
   if (contexts.length === 0) lines.push("_No contexts yet._", "");
+  else lines.push(...renderContextMap(contexts), "");
   for (const c of contexts) {
     lines.push(`### [${c.meta.title}](${c.path}) ${icon(c.meta.status)}`, "");
     for (const type of DOC_TYPES) {
@@ -220,6 +215,21 @@ function renderIndex(project: string, description: string | undefined, docs: Bra
   const decisions = docs.filter((d) => d.meta.type === "decision");
   if (decisions.length) lines.push("## Decisions", "", ...decisions.map(link), "");
   return lines.join("\n");
+}
+
+/** Mermaid diagram of the contexts and their `depends_on` relations (downstream --> upstream). */
+function renderContextMap(contexts: BrainDocument[]): string[] {
+  const node = new Map(contexts.map((c, i) => [c.meta.id, `c${i}`]));
+  const label = (t: string) => t.replace(/"/g, "#quot;");
+  const lines = ["```mermaid", "flowchart LR"];
+  for (const c of contexts) lines.push(`  ${node.get(c.meta.id)}["${label(c.meta.title)}"]`);
+  for (const c of contexts) {
+    for (const up of c.meta.relations?.depends_on ?? []) {
+      if (node.has(up)) lines.push(`  ${node.get(c.meta.id)} -->|depends on| ${node.get(up)}`);
+    }
+  }
+  lines.push("```");
+  return lines;
 }
 
 async function fileExists(p: string): Promise<boolean> {
@@ -246,26 +256,4 @@ async function listMarkdown(dir: string): Promise<string[]> {
     else if (e.name.endsWith(".md")) out.push(full);
   }
   return out;
-}
-
-function normalize(s: string): string {
-  return s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
-}
-
-function occurrences(haystack: string, needle: string): number {
-  if (!needle) return 0;
-  let n = 0;
-  let i = haystack.indexOf(needle);
-  while (i !== -1) {
-    n++;
-    i = haystack.indexOf(needle, i + needle.length);
-  }
-  return n;
-}
-
-function snippet(body: string, terms: string[]): string {
-  const norm = normalize(body);
-  const idx = terms.map((t) => norm.indexOf(t)).filter((i) => i >= 0).sort((a, b) => a - b)[0] ?? 0;
-  const start = Math.max(0, idx - 80);
-  return body.slice(start, start + 240).replace(/\s+/g, " ").trim();
 }

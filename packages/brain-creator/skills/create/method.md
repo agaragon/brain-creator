@@ -36,8 +36,10 @@ Do not try to read everything: sample wisely and go deep where domain density is
 
 ## Phase 2: context map
 Propose the bounded contexts (usually 2 to 6). For each one, save a "context" document (draft) with purpose,
-responsibilities and relationships. Code modules are hints, not the answer: a technical module ("utils",
-"shared") is not a context, and a context may be spread over several modules.
+responsibilities and relationships, and record the context map as relations: a context that consumes another's
+data or reacts to its events `depends_on` it (`relations: { depends_on: [upstream] }`). Code modules are hints,
+not the answer: a technical module ("utils", "shared") is not a context, and a context may be spread over several
+modules.
 Present the map to the user in a few lines before moving on: it is the highest-impact decision.
 
 ## Phase 3: drafts per context
@@ -46,8 +48,13 @@ For each context, in order of business importance:
 - aggregates: invariants and lifecycle/states;
 - rules: one rule per document, with a verifiable statement and where it is enforced;
 - events and use cases when relevant.
-Use get_template(type) for the sections. Ids in kebab-case, descriptive and unique.
-Link documents with "related". When you do not know something (especially the RATIONALE of a rule),
+Use get_template(type) for the sections and the relations each type uses. Ids in kebab-case, descriptive and
+unique. Link documents with typed relations as you write them: a rule `applies_to` the aggregate (or use case)
+it constrains, an aggregate or use case `emits` events, a use case `uses` aggregates and rules and is
+`triggered_by` events, an entity is `part_of` its aggregate. These links are what agents follow later, so a
+document with no relations is usually unfinished. Use "related" only for links no relation describes.
+In each term, list the synonyms found in the code and the documentation ("Customer" vs "Client"): search uses
+them to find documents written with either word. When you do not know something (especially the RATIONALE of a rule),
 write the hypothesis marked as "_Hypothesis:_" and turn the doubt into a question.
 
 ## Phase 4: questions for the user
@@ -74,7 +81,8 @@ pull requests. After creation, every change goes through a pull request (`/brain
 - Commit messages: `brain: <what was created>`, e.g. `brain: context map` or `brain: orders rules and glossary`.
 
 ## Phase 5: wrap-up
-Run validate_brain and fix the errors. When there are no open questions left, the brain's `.creation/` directory
+Run validate_brain and fix the errors (broken relations included). Review the warnings about relations and the
+context map: an unexpected relation or a cycle between contexts is often a sign that a boundary is wrong. When there are no open questions left, the brain's `.creation/` directory
 (state of this creation) can be deleted; offer that to the user. Deliver the last changes as described above.
 
 In github mode, offer to protect the default branch so the pull-request rule is enforced by GitHub (anyone may

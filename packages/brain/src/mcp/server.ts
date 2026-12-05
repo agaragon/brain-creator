@@ -8,7 +8,7 @@ import { renderConventions } from "../format/self-description.js";
 import { BrainStore } from "../store.js";
 import { type BrainServerConfig, registerTools } from "./tools.js";
 
-export const BRAIN_VERSION = "0.4.0";
+export const BRAIN_VERSION = "0.5.0";
 export const MAINTENANCE_METHOD_PATH = "skills/maintain/maintenance.md";
 
 /** The method lives in the skill's Markdown: one source for the skill and the prompt. */
@@ -22,8 +22,10 @@ export function createBrainServer(cfg: BrainServerConfig): McpServer {
     {
       instructions:
         "The project's brain: the source of truth about its domain and business rules. For business questions, " +
-        "check search_brain/get_document before the code. 'confirmed' was validated by people; 'draft' is a " +
-        "hypothesis. To change the brain, follow the maintain_brain prompt.",
+        "check search_brain before the code, then explore the best hits to follow the knowledge graph (rules that " +
+        "constrain an aggregate, events it emits, contexts it depends on). Before changing code, find_by_code shows " +
+        "the business knowledge tied to it. 'confirmed' was validated by people; 'draft' is a hypothesis. To change " +
+        "the brain, follow the maintain_brain prompt.",
     },
   );
 

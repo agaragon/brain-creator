@@ -138,7 +138,8 @@ status: confirmed         # draft | confirmed | obsolete
 origin: user              # inferred | user | manual
 evidence:
   - src/modules/orders/domain/order.entity.ts:5
-related: [order]
+relations:
+  applies_to: [order]     # typed links: the knowledge graph
 updated_at: 2026-12-05
 ---
 
@@ -153,10 +154,49 @@ The tax invoice has already been issued; reversal happens through a return.
 The format (frontmatter keys and values, section headings) is fixed; document content can be written in whatever
 language the team uses.
 
+## Search and knowledge graph
+
+The Markdown files are the only source of truth; the graph and the search index are derived from them on every
+read, so there is no database to keep in sync.
+
+**Knowledge graph.** Documents link to each other with typed `relations`, written on one side and navigable from
+both:
+
+| Relation | Seen from the target | Typical use |
+|---|---|---|
+| `applies_to` | `constrained_by` | rule → aggregate, term, use case or event |
+| `uses` | `used_by` | use case → aggregate, rule or term |
+| `emits` | `emitted_by` | aggregate or use case → event |
+| `triggered_by` | `triggers` | use case → event |
+| `part_of` | `has_part` | entity/term → aggregate |
+| `depends_on` | `depended_on_by` | context → context (the context map) |
+| `decided_by` | `decides` | any document → decision |
+| `supersedes` | `superseded_by` | new document → the one it replaces |
+
+Context membership and the untyped `related` list are edges too, and `evidence` ties documents to code files.
+Validation reports missing targets, unexpected type combinations, links to obsolete documents and cycles in the
+context map, which the index draws as a Mermaid diagram.
+
+- `explore(id, depth)`: the neighbourhood of a document, e.g. from a rule to the aggregate it constrains, the
+  events that aggregate emits and the use cases those events trigger in other contexts.
+- `find_by_code(path)`: the documents whose evidence points at a file or directory, plus those linked to them.
+  What a code change may affect, before making it.
+- `get_document` returns the document's links in both directions.
+
+**Search.** `search_brain` ranks with BM25 (id and title weigh more than the body), tolerates inflections
+("orders" finds "order", "cancel" finds "cancellation") and ranks confirmed documents above drafts, leaving obsolete
+ones out unless asked. The glossary doubles as a synonym dictionary: a query for "client" also finds documents that
+say "customer" when a term lists both, and the answer says which synonyms were added. Results carry a breadcrumb
+(`Orders > rule > ...`) and are also grouped by context.
+
+There are no embeddings: a brain holds tens to a few hundred documents and the agent querying it can rephrase a
+question itself. Embedding-based search remains an option (see next steps), at the cost of a local model in the
+plugin or of sending the content to an external API.
+
 ## MCP tools
 
 **brain**: `brain_status`, `connect_brain`, `init_brain`, `list_documents`, `get_document`, `search_brain`,
-`get_template`, `save_document`, `confirm_document`, `mark_obsolete`, `submit_changes`, `validate_brain`, `check_drift`; prompt
+`explore`, `find_by_code`, `get_template`, `save_document`, `confirm_document`, `mark_obsolete`, `submit_changes`, `validate_brain`, `check_drift`; prompt
 `maintain_brain`; resources `brain://index`, `brain://conventions` and `brain://document/{id}`.
 
 **brain-creator**: `analyze_repository`, `read_repository_file`, `search_repository`, `add_questions`,
@@ -209,4 +249,6 @@ test/                      # tests per package + architecture
 
 - A CI workflow for the brain repository running `brain validate`, generated during setup.
 - A language-aware scanner (tree-sitter) to extract states, enums and validations more precisely.
-- Semantic search over the brain and a developer site generated from the same Markdown.
+- Optional embedding-based search, if lexical search plus glossary synonyms proves insufficient.
+- A developer site generated from the same Markdown, with the graph rendered.
+- A CI check on code pull requests that comments with `find_by_code` results for the changed files.

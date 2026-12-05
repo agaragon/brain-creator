@@ -85,10 +85,10 @@ describe("BrainStore", () => {
   it("searches ignoring accents and case", async () => {
     await brain.save(context("orders"));
     await brain.save({ type: "rule", id: "invoiced-order-cannot-be-cancelled", title: "Cancellation", context: "orders", body: RULE_BODY + "\nAlso applies to café orders.\n", status: "draft", origin: "inferred", evidence: [], related: [] });
-    const r = await brain.search("TAX INVOICE");
-    expect(r[0]!.doc.meta.id).toBe("invoiced-order-cannot-be-cancelled");
-    expect(r[0]!.excerpt).toContain("tax invoice");
-    expect((await brain.search("CAFE"))[0]!.doc.meta.id).toBe("invoiced-order-cannot-be-cancelled");
+    const { hits } = await brain.search("TAX INVOICE");
+    expect(hits[0]!.doc.meta.id).toBe("invoiced-order-cannot-be-cancelled");
+    expect(hits[0]!.excerpt).toContain("tax invoice");
+    expect((await brain.search("CAFE")).hits[0]!.excerpt).toContain("café orders");
   });
 });
 

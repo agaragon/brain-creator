@@ -10,8 +10,8 @@ describe("brain MCP server", () => {
     const { client } = await connect(createBrainServer({ root: await tmpDir() }));
     const tools = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(tools).toEqual([
-      "brain_status", "check_drift", "confirm_document", "connect_brain", "get_document", "get_template",
-      "init_brain", "list_documents", "mark_obsolete", "save_document", "search_brain",
+      "brain_status", "check_drift", "confirm_document", "connect_brain", "explore", "find_by_code", "get_document",
+      "get_template", "init_brain", "list_documents", "mark_obsolete", "save_document", "search_brain",
       "submit_changes", "validate_brain",
     ]);
     expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual(["maintain_brain"]);
@@ -46,7 +46,7 @@ describe("brain MCP server", () => {
     await solo.call("save_document", { type: "rule", id: "window", title: "Window", context: "orders", body: RULE_BODY, origin: "user", related: ["orders"] });
     await solo.call("confirm_document", { id: "window" });
     await solo.call("mark_obsolete", { id: "orders" });
-    expect((await solo.call("search_brain", { query: "tax invoice" }))[0]).toMatchObject({ id: "window", status: "confirmed" });
+    expect((await solo.call("search_brain", { query: "tax invoice" })).results[0]).toMatchObject({ id: "window", status: "confirmed" });
     expect((await solo.call("validate_brain")).errors).toEqual([]);
     expect(await solo.callError("check_drift")).toMatch(/without a linked code project/);
 
